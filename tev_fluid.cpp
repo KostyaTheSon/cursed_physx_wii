@@ -59,13 +59,14 @@ static u8 s_posVelTex[VEL_TILE_W * VEL_TILE_H * 4]  ATTRIBUTE_ALIGN(32);
 static u8 s_velDampOut[VEL_TILE_W * VEL_TILE_H * 4] ATTRIBUTE_ALIGN(32);
 static u8 s_gravOut[VEL_TILE_W * VEL_TILE_H * 4]    ATTRIBUTE_ALIGN(32);
 static u8 s_posStepOut[VEL_TILE_W * VEL_TILE_H * 4] ATTRIBUTE_ALIGN(32);
+static u8 s_posClampOut[VEL_TILE_W * VEL_TILE_H * 4] ATTRIBUTE_ALIGN(32);
 static s8 s_velSign[TEV_MAX_PARTICLES][3];
 
 static bool s_velDampReady = false;
 static bool s_gravReady    = false;
 static bool s_posStepReady = false;
 
-static GXTexObj s_velDragTexObj, s_gravTexObj, s_posStepTexObj, s_posVelTexObj;
+static GXTexObj s_velDragTexObj, s_gravTexObj, s_posStepTexObj, s_posVelTexObj, s_posClampTexObj;
 
 static inline u32 texelOffsetRGBA8(int x, int y, int width) {
     return (((y >> 2) * (width >> 2) + (x >> 2)) * 64) + (((y & 3) * 4) + (x & 3)) * 2;
@@ -270,6 +271,65 @@ static void runAllTEVPhysicsPasses() {
     drawGPGPUQuad();
     copyEFBTileRGBA8(s_posStepOut, sizeof(s_posStepOut));
 
+    // Pass 4 (Piece 1): Hardware TEV Basin Wall & Floor Clamping (R=X, G=Y, B=Z)
+    GX_InitTexObj(&s_posClampTexObj, s_posStepOut, VEL_TILE_W, VEL_TILE_H, GX_TF_RGBA8, GX_CLAMP, GX_CLAMP, GX_FALSE);
+    GX_InitTexObjLOD(&s_posClampTexObj, GX_NEAR, GX_NEAR, 0.0f, 0.0f, 0.0f, GX_FALSE, GX_FALSE, GX_ANISO_1);
+    GX_LoadTexObj(&s_posClampTexObj, GX_TEXMAP0);
+    GX_SetNumTevStages(6);
+    // K0 = min bounds: X=-1.03f (8), Y=-0.66f (8), Z=-1.03f (8)
+    // K1 = max bounds: X=+1.03f (240), Y=+1.12f (208), Z=+1.03f (240)
+    GX_SetTevKColor(GX_KCOLOR0, (GXColor){ 8, 8, 8, 255 });
+    GX_SetTevKColor(GX_KCOLOR1, (GXColor){ 240, 208, 240, 255 });
+
+    // Stage 0: CPREV = max(TEXC.r, K0.r) via COMP_R8_GT(a=TEXC, b=K0, c=TEXC, d=K0)
+    GX_SetTevKColorSel(GX_TEVSTAGE0, GX_TEV_KCSEL_K0);
+    GX_SetTevSwapMode(GX_TEVSTAGE0, GX_TEV_SWAP0, GX_TEV_SWAP0);
+    GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLORNULL);
+    GX_SetTevColorIn(GX_TEVSTAGE0, GX_CC_TEXC, GX_CC_KONST, GX_CC_TEXC, GX_CC_KONST);
+    GX_SetTevColorOp(GX_TEVSTAGE0, GX_TEV_COMP_R8_GT, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+
+    // Stage 1: CPREV.r = min(CPREV.r, K1.r) via COMP_R8_GT(a=CPREV, b=K1, c=K1, d=CPREV)
+    GX_SetTevKColorSel(GX_TEVSTAGE1, GX_TEV_KCSEL_K1);
+    GX_SetTevSwapMode(GX_TEVSTAGE1, GX_TEV_SWAP0, GX_TEV_SWAP0);
+    GX_SetTevOrder(GX_TEVSTAGE1, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLORNULL);
+    GX_SetTevColorIn(GX_TEVSTAGE1, GX_CC_CPREV, GX_CC_KONST, GX_CC_KONST, GX_CC_CPREV);
+    GX_SetTevColorOp(GX_TEVSTAGE1, GX_TEV_COMP_R8_GT, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+
+    // Configure SWAP1 (G->R) and SWAP2 (B->R) so R8_GT compares Y and Z channels
+    GX_SetTevSwapModeTable(GX_TEV_SWAP1, GX_CH_GREEN, GX_CH_RED,   GX_CH_BLUE, GX_CH_ALPHA);
+    GX_SetTevSwapModeTable(GX_TEV_SWAP2, GX_CH_BLUE,  GX_CH_GREEN, GX_CH_RED,  GX_CH_ALPHA);
+
+    // Stage 2: CPREV.g = max(CPREV.g, K0.g) via SWAP1 + R8_GT
+    GX_SetTevKColorSel(GX_TEVSTAGE2, GX_TEV_KCSEL_K0);
+    GX_SetTevSwapMode(GX_TEVSTAGE2, GX_TEV_SWAP1, GX_TEV_SWAP1);
+    GX_SetTevOrder(GX_TEVSTAGE2, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLORNULL);
+    GX_SetTevColorIn(GX_TEVSTAGE2, GX_CC_CPREV, GX_CC_KONST, GX_CC_CPREV, GX_CC_KONST);
+    GX_SetTevColorOp(GX_TEVSTAGE2, GX_TEV_COMP_R8_GT, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+
+    // Stage 3: CPREV.g = min(CPREV.g, K1.g) via SWAP1 + R8_GT
+    GX_SetTevKColorSel(GX_TEVSTAGE3, GX_TEV_KCSEL_K1);
+    GX_SetTevSwapMode(GX_TEVSTAGE3, GX_TEV_SWAP1, GX_TEV_SWAP1);
+    GX_SetTevOrder(GX_TEVSTAGE3, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLORNULL);
+    GX_SetTevColorIn(GX_TEVSTAGE3, GX_CC_CPREV, GX_CC_KONST, GX_CC_KONST, GX_CC_CPREV);
+    GX_SetTevColorOp(GX_TEVSTAGE3, GX_TEV_COMP_R8_GT, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+
+    // Stage 4: CPREV.b = max(CPREV.b, K0.b) via SWAP2 + R8_GT
+    GX_SetTevKColorSel(GX_TEVSTAGE4, GX_TEV_KCSEL_K0);
+    GX_SetTevSwapMode(GX_TEVSTAGE4, GX_TEV_SWAP2, GX_TEV_SWAP2);
+    GX_SetTevOrder(GX_TEVSTAGE4, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLORNULL);
+    GX_SetTevColorIn(GX_TEVSTAGE4, GX_CC_CPREV, GX_CC_KONST, GX_CC_CPREV, GX_CC_KONST);
+    GX_SetTevColorOp(GX_TEVSTAGE4, GX_TEV_COMP_R8_GT, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+
+    // Stage 5: CPREV.b = min(CPREV.b, K1.b) via SWAP2 + R8_GT
+    GX_SetTevKColorSel(GX_TEVSTAGE5, GX_TEV_KCSEL_K1);
+    GX_SetTevSwapMode(GX_TEVSTAGE5, GX_TEV_SWAP2, GX_TEV_SWAP2);
+    GX_SetTevOrder(GX_TEVSTAGE5, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLORNULL);
+    GX_SetTevColorIn(GX_TEVSTAGE5, GX_CC_CPREV, GX_CC_KONST, GX_CC_KONST, GX_CC_CPREV);
+    GX_SetTevColorOp(GX_TEVSTAGE5, GX_TEV_COMP_R8_GT, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+
+    drawGPGPUQuad();
+    copyEFBTileRGBA8(s_posClampOut, sizeof(s_posClampOut));
+
     restoreRealWii3DState();
     s_velDampReady = s_gravReady = s_posStepReady = true;
 }
@@ -288,7 +348,11 @@ static void applyAllTEVPhysicsReadback() {
         float tevVy = (float)((int)(s_gravOut[off+1] & ~3) - 128) / GRAV_VEL_SCALE;
         a.vy = 0.70f * a.vy + 0.30f * tevVy;
 
-        float tevY = POS8_Y_MIN + ((float)(s_posStepOut[off+32] & ~3) / POS8_Y_SCALE);
+        float tevX = POS8_XZ_MIN + ((float)(s_posClampOut[off+1]  & ~3) / POS8_XZ_SCALE);
+        float tevY = POS8_Y_MIN  + ((float)(s_posClampOut[off+32] & ~3) / POS8_Y_SCALE);
+        float tevZ = POS8_XZ_MIN + ((float)(s_posClampOut[off+33] & ~3) / POS8_XZ_SCALE);
+        if (fabsf(a.x) > 0.98f) a.x = 0.85f * a.x + 0.15f * tevX;
+        if (fabsf(a.z) > 0.98f) a.z = 0.85f * a.z + 0.15f * tevZ;
         if (a.y <= -0.15f && tevY < a.y) a.y = 0.92f * a.y + 0.08f * tevY;
         if (a.y > 0.0f) { a.vx *= 0.85f; a.vz *= 0.85f; }
     }
