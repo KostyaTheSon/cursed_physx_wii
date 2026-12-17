@@ -1,0 +1,604 @@
+#include "gx_video.h"
+#include "tev_fluid.h"
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+
+static u32 s_rng = 0x12345678u;
+static inline u32 fastRand() {
+    s_rng ^= s_rng << 13; s_rng ^= s_rng >> 17; s_rng ^= s_rng << 5;
+    return s_rng;
+}
+static inline int fastRand100() { return (int)(((fastRand() >> 16) * 100u) >> 16); }
+static inline float fastInvSqrt(float x) {
+    if (1e-8f > x) return 0.0f;
+    float est; asm volatile ("frsqrte %0, %1" : "=f"(est) : "f"(x));
+    return est * (1.5f - 0.5f * x * est * est);
+}
+
+static constexpr int TEV_MAX_PARTICLES = 1024;
+struct FluidParticle {
+    float x, y, z;
+    float vx, vy, vz;
+    float radius;
+    bool active;
+};
+
+static FluidParticle s_parts[TEV_MAX_PARTICLES];
+static int s_spawnCursor = 0;
+static float s_poolY = -0.695f;
+static int s_prevMinY = 1, s_prevMaxY = 26;
+static constexpr int NX = 24, NY = 28, NZ = 24;
+static constexpr float minX = -1.16f, maxX = 1.16f, dx = (maxX - minX) / (NX - 1);
+static constexpr float minY = -0.72f, maxY = 1.25f, dy = (maxY - minY) / (NY - 1);
+static constexpr float minZ = -1.16f, maxZ = 1.16f, dz = (maxZ - minZ) / (NZ - 1);
+static float grid[NY][NZ][NX];
+static float smoothG[NY][NZ][NX];
+static float vxPos[NY][NZ][NX][3];
+static float vxNorm[NY][NZ][NX][3];
+static u8    vIdx[NY][NZ][NX];
+
+
+// =============================================================================
+// REAL-WII-SAFE TEV GPGPU PHYSICS PIPELINE (1024 Particles in 64x16 RGBA8 Tiles)
+// =============================================================================
+static constexpr int VEL_TILE_W = 64;
+static constexpr int VEL_TILE_H = 16;
+static constexpr float DRAG_VEL_SCALE = 32.0f;
+static constexpr float GRAV_VEL_SCALE = 32.0f;
+static constexpr float POS8_XZ_MIN    = -1.12f;
+static constexpr float POS8_XZ_SCALE  = 112.0f;
+static constexpr float POS8_Y_MIN     = -0.75f;
+static constexpr float POS8_Y_SCALE   = 112.0f;
+static constexpr int   POS8_BIAS      = 32;
+
+static u8 s_velDampTex[VEL_TILE_W * VEL_TILE_H * 4] ATTRIBUTE_ALIGN(32);
+static u8 s_gravTex[VEL_TILE_W * VEL_TILE_H * 4]    ATTRIBUTE_ALIGN(32);
+static u8 s_posStepTex[VEL_TILE_W * VEL_TILE_H * 4] ATTRIBUTE_ALIGN(32);
+static u8 s_posVelTex[VEL_TILE_W * VEL_TILE_H * 4]  ATTRIBUTE_ALIGN(32);
+static u8 s_velDampOut[VEL_TILE_W * VEL_TILE_H * 4] ATTRIBUTE_ALIGN(32);
+static u8 s_gravOut[VEL_TILE_W * VEL_TILE_H * 4]    ATTRIBUTE_ALIGN(32);
+static u8 s_posStepOut[VEL_TILE_W * VEL_TILE_H * 4] ATTRIBUTE_ALIGN(32);
+static s8 s_velSign[TEV_MAX_PARTICLES][3];
+
+static bool s_velDampReady = false;
+static bool s_gravReady    = false;
+static bool s_posStepReady = false;
+
+static GXTexObj s_velDragTexObj, s_gravTexObj, s_posStepTexObj, s_posVelTexObj;
+
+static inline u32 texelOffsetRGBA8(int x, int y, int width) {
+    return (((y >> 2) * (width >> 2) + (x >> 2)) * 64) + (((y & 3) * 4) + (x & 3)) * 2;
+}
+static inline u8 packSpeed8(float v) {
+    float av = fabsf(v);
+    int q = ((int)(av * DRAG_VEL_SCALE)) & ~3;
+    return (u8)(q > 252 ? 252 : q);
+}
+static inline u8 packSignedVy8(float vy) {
+    int q = 128 + (((int)(vy * GRAV_VEL_SCALE)) & ~3);
+    return (u8)(q < 4 ? 4 : (q > 252 ? 252 : q));
+}
+static inline u8 packPosCoord8(float v, float minV, float scale) {
+    int q = ((int)((v - minV) * scale)) & ~3;
+    return (u8)(q < 0 ? 0 : (q > 252 ? 252 : q));
+}
+static inline u8 packPosDelta8(float dUnits, float scale) {
+    int q = POS8_BIAS + ((((int)(dUnits * scale + (dUnits >= 0.0f ? 2.0f : -2.0f))) / 4) * 4);
+    return (u8)(q < 4 ? 4 : (q > 252 ? 252 : q));
+}
+static void drawGPGPUQuad() {
+    // Uses the exact same GX_VTXFMT0 (POS_XYZ, NRM_XYZ, CLR_RGBA) as scene_models.cpp—ZERO CP/T&L format switching!
+    GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
+        GX_Position3f32(0.0f, 0.0f, 0.0f);                      GX_Normal3f32(0.0f, 0.0f, 1.0f); GX_Color4u8(255, 255, 255, 255);
+        GX_Position3f32((f32)VEL_TILE_W, 0.0f, 0.0f);           GX_Normal3f32(0.0f, 0.0f, 1.0f); GX_Color4u8(255, 255, 255, 255);
+        GX_Position3f32((f32)VEL_TILE_W, (f32)VEL_TILE_H, 0.0f); GX_Normal3f32(0.0f, 0.0f, 1.0f); GX_Color4u8(255, 255, 255, 255);
+        GX_Position3f32(0.0f, (f32)VEL_TILE_H, 0.0f);           GX_Normal3f32(0.0f, 0.0f, 1.0f); GX_Color4u8(255, 255, 255, 255);
+    GX_End();
+}
+
+static void setupGPGPU2DState() {
+    GX_SetViewport(0, 0, VEL_TILE_W, VEL_TILE_H, 0, 1);
+    GX_SetScissor(0, 0, VEL_TILE_W, VEL_TILE_H);
+    Mtx44 ortho; guOrtho(ortho, 0.0f, (f32)VEL_TILE_H, 0.0f, (f32)VEL_TILE_W, -1.0f, 1.0f);
+    GX_LoadProjectionMtx(ortho, GX_ORTHOGRAPHIC);
+    Mtx id; guMtxIdentity(id); GX_LoadPosMtxImm(id, GX_PNMTX0);
+
+    // Generate UV = (x / 64, y / 16) directly from GX_TG_POS so we don't even touch GX_VA_TEX0!
+    Mtx uvMtx;
+    guMtxScale(uvMtx, 1.0f / (f32)VEL_TILE_W, 1.0f / (f32)VEL_TILE_H, 1.0f);
+    GX_LoadTexMtxImm(uvMtx, GX_TEXMTX0, GX_MTX2x4);
+    GX_SetNumTexGens(1);
+    GX_SetTexCoordGen(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_POS, GX_TEXMTX0);
+
+    GX_SetZMode(GX_FALSE, GX_ALWAYS, GX_FALSE);
+    GX_SetZCompLoc(GX_TRUE);
+    GX_SetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0);
+    GX_SetColorUpdate(GX_TRUE);
+    GX_SetAlphaUpdate(GX_FALSE);
+    GX_SetBlendMode(GX_BM_NONE, GX_BL_ONE, GX_BL_ZERO, GX_LO_COPY);
+    GX_SetNumChans(0);
+    static u8 kNeutralVFilter[7] = { 0, 0, 21, 22, 21, 0, 0 };
+    GX_SetCopyFilter(GX_FALSE, NULL, GX_FALSE, kNeutralVFilter);
+}
+
+static void gxReassertSceneFormat() {
+    // Modeled on WiiAvatar: GX_CopyTex() mutates vtx desc, blend, cull, dither, alpha-compare & VTXFMT1
+    GX_ClearVtxDesc();
+    GX_SetVtxDesc(GX_VA_POS, GX_DIRECT);
+    GX_SetVtxDesc(GX_VA_NRM, GX_DIRECT);
+    GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);
+    GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_NRM, GX_NRM_XYZ, GX_F32, 0);
+    GX_SetBlendMode(GX_BM_NONE, GX_BL_ONE, GX_BL_ZERO, GX_LO_COPY);
+    GX_SetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0);
+    GX_SetDither(GX_FALSE);
+    GX_SetCullMode(GX_CULL_NONE);
+    GX_SetZMode(GX_TRUE, GX_LEQUAL, GX_TRUE);
+    GX_SetZCompLoc(GX_TRUE);
+    GXRModeObj* rmode = VIDEO_GetPreferredMode(NULL);
+    if (rmode) {
+        GX_SetCopyFilter(rmode->aa, rmode->sample_pattern, GX_TRUE, rmode->vfilter);
+    }
+}
+
+static void restoreRealWii3DState() {
+    // Erase 64x16 scratch region using the same GX_VTXFMT0 quad
+    // Section 7.1 (p.54): Keep NumTexGens >= 1 while NumChans == 0!
+    GX_SetNumTexGens(1);
+    GX_SetNumTevStages(1);
+    GX_SetTevKColor(GX_KCOLOR0, (GXColor){ 0, 0, 0, 255 });
+    GX_SetTevKColorSel(GX_TEVSTAGE0, GX_TEV_KCSEL_K0);
+    GX_SetTevSwapMode(GX_TEVSTAGE0, GX_TEV_SWAP0, GX_TEV_SWAP0);
+    GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLORNULL);
+    GX_SetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_ZERO, GX_CC_ZERO, GX_CC_KONST);
+    GX_SetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+    drawGPGPUQuad();
+
+    gxReassertSceneFormat();
+    GX_SetCurrentMtx(GX_PNMTX0);
+    GX_SetNumChans(1);
+    GX_SetNumTexGens(0);
+    GX_SetChanCtrl(GX_COLOR0A0, GX_ENABLE, GX_SRC_REG, GX_SRC_VTX, GX_LIGHT0, GX_DF_CLAMP, GX_AF_NONE);
+    GX_SetChanMatColor(GX_COLOR0A0, (GXColor){ 255, 255, 255, 255 });
+    GX_SetNumTevStages(1);
+    GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLOR0A0);
+    GX_SetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
+}
+
+static void copyEFBTileRGBA8(void* dstBuf, u32 byteSize) {
+    GX_SetTexCopySrc(0, 0, VEL_TILE_W, VEL_TILE_H);
+    GX_SetTexCopyDst(VEL_TILE_W, VEL_TILE_H, GX_TF_RGBA8, GX_FALSE);
+    GX_CopyTex(dstBuf, GX_FALSE);
+    GX_PixModeSync();
+    GX_DrawDone();
+    DCInvalidateRange(dstBuf, byteSize);
+}
+
+static void runAllTEVPhysicsPasses() {
+    const float dt = 1.0f / 60.0f;
+    for (int i = 0; i != TEV_MAX_PARTICLES; ++i) {
+        u32 off = texelOffsetRGBA8(i % VEL_TILE_W, i / VEL_TILE_W, VEL_TILE_W);
+        const FluidParticle& p = s_parts[i];
+        if (!p.active) {
+            s_velSign[i][0] = s_velSign[i][1] = s_velSign[i][2] = 0;
+            s_velDampTex[off+0]=255; s_velDampTex[off+1]=0; s_velDampTex[off+32]=0; s_velDampTex[off+33]=0;
+            s_gravTex[off+0]=255; s_gravTex[off+1]=128; s_gravTex[off+32]=0; s_gravTex[off+33]=0;
+            s_posStepTex[off+0]=255; s_posStepTex[off+1]=128; s_posStepTex[off+32]=128; s_posStepTex[off+33]=128;
+            s_posVelTex[off+0]=255; s_posVelTex[off+1]=POS8_BIAS; s_posVelTex[off+32]=POS8_BIAS; s_posVelTex[off+33]=POS8_BIAS;
+            continue;
+        }
+        s_velSign[i][0] = (p.vx >= 0.0f) ? 1 : -1;
+        s_velSign[i][1] = (p.vy >= 0.0f) ? 1 : -1;
+        s_velSign[i][2] = (p.vz >= 0.0f) ? 1 : -1;
+        s_velDampTex[off+1]=packSpeed8(p.vx); s_velDampTex[off+32]=packSpeed8(p.vy); s_velDampTex[off+33]=packSpeed8(p.vz); s_velDampTex[off+0]=255;
+        s_gravTex[off+1]=packSignedVy8(p.vy); s_gravTex[off+32]=0; s_gravTex[off+33]=0; s_gravTex[off+0]=255;
+        s_posStepTex[off+1]  = packPosCoord8(p.x, POS8_XZ_MIN, POS8_XZ_SCALE);
+        s_posStepTex[off+32] = packPosCoord8(p.y, POS8_Y_MIN,  POS8_Y_SCALE);
+        s_posStepTex[off+33] = packPosCoord8(p.z, POS8_XZ_MIN, POS8_XZ_SCALE);
+        s_posStepTex[off+0]  = 255;
+
+        s_posVelTex[off+1]   = packPosDelta8(p.vx * dt, POS8_XZ_SCALE);
+        s_posVelTex[off+32]  = packPosDelta8(p.vy * dt, POS8_Y_SCALE);
+        s_posVelTex[off+33]  = packPosDelta8(p.vz * dt, POS8_XZ_SCALE);
+        s_posVelTex[off+0]   = 255;
+    }
+
+    DCFlushRange(s_velDampTex, sizeof(s_velDampTex));
+    DCFlushRange(s_gravTex, sizeof(s_gravTex));
+    DCFlushRange(s_posStepTex, sizeof(s_posStepTex));
+    DCFlushRange(s_posVelTex, sizeof(s_posVelTex));
+
+    GX_InvalidateTexAll();
+    setupGPGPU2DState();
+
+    // Pass 1: Velocity Damping -> DMA to s_velDampOut
+    GX_InitTexObj(&s_velDragTexObj, s_velDampTex, VEL_TILE_W, VEL_TILE_H, GX_TF_RGBA8, GX_CLAMP, GX_CLAMP, GX_FALSE);
+    GX_InitTexObjLOD(&s_velDragTexObj, GX_NEAR, GX_NEAR, 0.0f, 0.0f, 0.0f, GX_FALSE, GX_FALSE, GX_ANISO_1);
+    GX_LoadTexObj(&s_velDragTexObj, GX_TEXMAP0);
+    GX_SetNumTevStages(1);
+    GX_SetTevKColor(GX_KCOLOR0, (GXColor){ 250, 254, 250, 255 });
+    GX_SetTevKColorSel(GX_TEVSTAGE0, GX_TEV_KCSEL_K0);
+    GX_SetTevSwapMode(GX_TEVSTAGE0, GX_TEV_SWAP0, GX_TEV_SWAP0);
+    GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLORNULL);
+    GX_SetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_TEXC, GX_CC_KONST, GX_CC_ZERO);
+    GX_SetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+    drawGPGPUQuad();
+    copyEFBTileRGBA8(s_velDampOut, sizeof(s_velDampOut));
+
+    // Pass 2: Gravity + Terminal Velocity Clamp -> DMA to s_gravOut
+    GX_InitTexObj(&s_gravTexObj, s_gravTex, VEL_TILE_W, VEL_TILE_H, GX_TF_RGBA8, GX_CLAMP, GX_CLAMP, GX_FALSE);
+    GX_InitTexObjLOD(&s_gravTexObj, GX_NEAR, GX_NEAR, 0.0f, 0.0f, 0.0f, GX_FALSE, GX_FALSE, GX_ANISO_1);
+    GX_LoadTexObj(&s_gravTexObj, GX_TEXMAP0);
+    GX_SetNumTevStages(2);
+    GX_SetTevKColor(GX_KCOLOR0, (GXColor){ 4, 0, 0, 255 });
+    GX_SetTevKColor(GX_KCOLOR1, (GXColor){ 8, 0, 0, 255 });
+    GX_SetTevKColorSel(GX_TEVSTAGE0, GX_TEV_KCSEL_K0);
+    GX_SetTevSwapMode(GX_TEVSTAGE0, GX_TEV_SWAP0, GX_TEV_SWAP0);
+    GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLORNULL);
+    GX_SetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_KONST, GX_CC_ONE, GX_CC_TEXC);
+    GX_SetTevColorOp(GX_TEVSTAGE0, GX_TEV_SUB, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+    GX_SetTevKColorSel(GX_TEVSTAGE1, GX_TEV_KCSEL_K1);
+    GX_SetTevSwapMode(GX_TEVSTAGE1, GX_TEV_SWAP0, GX_TEV_SWAP0);
+    GX_SetTevOrder(GX_TEVSTAGE1, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLORNULL);
+    GX_SetTevColorIn(GX_TEVSTAGE1, GX_CC_KONST, GX_CC_CPREV, GX_CC_KONST, GX_CC_CPREV);
+    GX_SetTevColorOp(GX_TEVSTAGE1, GX_TEV_COMP_R8_GT, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+    drawGPGPUQuad();
+    copyEFBTileRGBA8(s_gravOut, sizeof(s_gravOut));
+
+    // Pass 3: Position Integration -> DMA to s_posStepOut
+    GX_InitTexObj(&s_posStepTexObj, s_posStepTex, VEL_TILE_W, VEL_TILE_H, GX_TF_RGBA8, GX_CLAMP, GX_CLAMP, GX_FALSE);
+    GX_InitTexObjLOD(&s_posStepTexObj, GX_NEAR, GX_NEAR, 0.0f, 0.0f, 0.0f, GX_FALSE, GX_FALSE, GX_ANISO_1);
+    GX_LoadTexObj(&s_posStepTexObj, GX_TEXMAP0);
+    GX_InitTexObj(&s_posVelTexObj, s_posVelTex, VEL_TILE_W, VEL_TILE_H, GX_TF_RGBA8, GX_CLAMP, GX_CLAMP, GX_FALSE);
+    GX_InitTexObjLOD(&s_posVelTexObj, GX_NEAR, GX_NEAR, 0.0f, 0.0f, 0.0f, GX_FALSE, GX_FALSE, GX_ANISO_1);
+    GX_LoadTexObj(&s_posVelTexObj, GX_TEXMAP1);
+    GX_SetNumTevStages(3);
+    GX_SetTevKColor(GX_KCOLOR0, (GXColor){ (u8)POS8_BIAS, (u8)POS8_BIAS, (u8)POS8_BIAS, 255 });
+    GX_SetTevSwapMode(GX_TEVSTAGE0, GX_TEV_SWAP0, GX_TEV_SWAP0);
+    GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLORNULL);
+    GX_SetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_ZERO, GX_CC_ZERO, GX_CC_TEXC);
+    GX_SetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVREG0);
+    GX_SetTevSwapMode(GX_TEVSTAGE1, GX_TEV_SWAP0, GX_TEV_SWAP0);
+    GX_SetTevOrder(GX_TEVSTAGE1, GX_TEXCOORD0, GX_TEXMAP1, GX_COLORNULL);
+    GX_SetTevColorIn(GX_TEVSTAGE1, GX_CC_ZERO, GX_CC_TEXC, GX_CC_ONE, GX_CC_C0);
+    GX_SetTevColorOp(GX_TEVSTAGE1, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+    GX_SetTevKColorSel(GX_TEVSTAGE2, GX_TEV_KCSEL_K0);
+    GX_SetTevSwapMode(GX_TEVSTAGE2, GX_TEV_SWAP0, GX_TEV_SWAP0);
+    GX_SetTevOrder(GX_TEVSTAGE2, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLORNULL);
+    GX_SetTevColorIn(GX_TEVSTAGE2, GX_CC_ZERO, GX_CC_KONST, GX_CC_ONE, GX_CC_CPREV);
+    GX_SetTevColorOp(GX_TEVSTAGE2, GX_TEV_SUB, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+    drawGPGPUQuad();
+    copyEFBTileRGBA8(s_posStepOut, sizeof(s_posStepOut));
+
+    restoreRealWii3DState();
+    s_velDampReady = s_gravReady = s_posStepReady = true;
+}
+static void applyAllTEVPhysicsReadback() {
+    if (!s_posStepReady) return;
+    for (int i = 0; i != TEV_MAX_PARTICLES; ++i) {
+        FluidParticle& a = s_parts[i];
+        if (!a.active || s_velSign[i][0] == 0) continue;
+        u32 off = texelOffsetRGBA8(i % VEL_TILE_W, i / VEL_TILE_W, VEL_TILE_W);
+
+        float tevVx = (float)s_velSign[i][0] * ((float)(s_velDampOut[off+1]  & ~3) / DRAG_VEL_SCALE);
+        float tevVz = (float)s_velSign[i][2] * ((float)(s_velDampOut[off+33] & ~3) / DRAG_VEL_SCALE);
+        a.vx = (fabsf(tevVx) > 0.01f) ? (0.75f * a.vx + 0.25f * tevVx) : (a.vx * 0.96f);
+        a.vz = (fabsf(tevVz) > 0.01f) ? (0.75f * a.vz + 0.25f * tevVz) : (a.vz * 0.96f);
+
+        float tevVy = (float)((int)(s_gravOut[off+1] & ~3) - 128) / GRAV_VEL_SCALE;
+        a.vy = 0.70f * a.vy + 0.30f * tevVy;
+
+        float tevY = POS8_Y_MIN + ((float)(s_posStepOut[off+32] & ~3) / POS8_Y_SCALE);
+        if (a.y <= -0.15f && tevY < a.y) a.y = 0.92f * a.y + 0.08f * tevY;
+        if (a.y > 0.0f) { a.vx *= 0.85f; a.vz *= 0.85f; }
+    }
+}
+
+void tevFluidReset() {
+    s_velDampReady = s_gravReady = s_posStepReady = false;
+    memset(s_parts, 0, sizeof(s_parts));
+    s_spawnCursor = 0; s_poolY = -0.695f; s_prevMinY = 1; s_prevMaxY = 26;
+    memset(grid, 0, sizeof(grid)); memset(smoothG, 0, sizeof(smoothG)); memset(vIdx, 0, sizeof(vIdx));
+}
+
+float tevFluidGetPoolHeight() { return s_poolY; }
+
+void tevFluidStep(int frame) {
+    const float dt = 1.0f / 60.0f;
+    applyAllTEVPhysicsReadback();
+
+    if (945 > frame) {
+        for (int i = 0; i != 3; ++i) {
+            FluidParticle& p = s_parts[s_spawnCursor];
+            s_spawnCursor = (s_spawnCursor + 1) % TEV_MAX_PARTICLES;
+            p.x = 0.0f + ((fastRand100()) - 50) * 0.0001f;
+            p.y = 1.12f;
+            p.z = 0.0f + ((fastRand100()) - 50) * 0.0001f;
+            p.vx = ((fastRand100()) - 50) * 0.005f;
+            p.vy = -2.2f;
+            p.vz = ((fastRand100()) - 50) * 0.005f;
+            p.radius = 0.028f + ((int)(fastRand() & 7u)) * 0.0008f;
+            p.active = true;
+        }
+    }
+
+    for (int i = 0; i != TEV_MAX_PARTICLES; ++i) {
+        FluidParticle& a = s_parts[i];
+        if (!a.active) continue;
+        a.vy -= 16.0f * dt;
+        if (a.vy < -3.8f) a.vy = -3.8f;
+        a.x  += a.vx * dt;
+        a.y  += a.vy * dt;
+        a.z  += a.vz * dt;
+    }
+
+    constexpr int H_N = 16;
+    static int head[H_N][H_N][H_N], nextP[TEV_MAX_PARTICLES];
+    static u8 cX[TEV_MAX_PARTICLES], cY[TEV_MAX_PARTICLES], cZ[TEV_MAX_PARTICLES];
+    memset(head, -1, sizeof(head));
+
+    for (int i = 0; i != TEV_MAX_PARTICLES; ++i) {
+        FluidParticle& a = s_parts[i]; if (!a.active) continue;
+        int hx = (int)((a.x + 1.2f) * 6.6f); hx = 0 > hx ? 0 : (hx >= H_N ? H_N - 1 : hx);
+        int hy = (int)((a.y + 0.8f) * 7.2f); hy = 0 > hy ? 0 : (hy >= H_N ? H_N - 1 : hy);
+        int hz = (int)((a.z + 1.2f) * 6.6f); hz = 0 > hz ? 0 : (hz >= H_N ? H_N - 1 : hz);
+        cX[i] = (u8)hx; cY[i] = (u8)hy; cZ[i] = (u8)hz;
+        nextP[i] = head[hy][hz][hx]; head[hy][hz][hx] = i;
+    }
+
+    for (int i = 0; i != TEV_MAX_PARTICLES; ++i) {
+        FluidParticle& a = s_parts[i]; if (!a.active) continue;
+        int hx = cX[i], hy = cY[i], hz = cZ[i];
+
+        for (int dz = -1; dz <= 1; ++dz) if (hz+dz >= 0 && H_N > hz+dz)
+        for (int dy = -1; dy <= 1; ++dy) if (hy+dy >= 0 && H_N > hy+dy)
+        for (int dx = -1; dx <= 1; ++dx) if (hx+dx >= 0 && H_N > hx+dx)
+        for (int j = head[hy+dy][hz+dz][hx+dx]; j != -1; j = nextP[j]) {
+            if (j <= i) continue;
+            FluidParticle& b = s_parts[j]; if (!b.active) continue;
+            float dxp = b.x - a.x, dyp = b.y - a.y, dzp = b.z - a.z, rSum = a.radius + b.radius;
+            float d2 = dxp*dxp + dyp*dyp + dzp*dzp;
+            if (rSum * rSum > d2 && d2 > 0.000001f) {
+                if (0.055f > a.radius && 0.055f > b.radius && a.y > 0.45f && (((int)(fastRand() & 7u)) == 0)) {
+                    float m1 = a.radius*a.radius*a.radius, m2 = b.radius*b.radius*b.radius, invMt = 1.0f / (m1 + m2);
+                    a.x = (a.x*m1 + b.x*m2)*invMt; a.y = (a.y*m1 + b.y*m2)*invMt; a.z = (a.z*m1 + b.z*m2)*invMt;
+                    a.vx = (a.vx*m1 + b.vx*m2)*invMt; a.vy = (a.vy*m1 + b.vy*m2)*invMt; a.vz = (a.vz*m1 + b.vz*m2)*invMt;
+                    a.radius = fminf(0.072f, fmaxf(a.radius, b.radius) + fminf(a.radius, b.radius) * 0.28f);
+                    b.active = false;
+                } else {
+                    float invD = fastInvSqrt(d2); float d = d2 * invD; float pen = (rSum - d) * 0.52f;
+                    float nx = dxp * invD, ny = dyp * invD, nz = dzp * invD;
+                    a.x -= nx * pen; float yScale = (-0.25f > a.y && 0.35f > fabsf(a.vy)) ? 0.25f : 1.0f; a.y -= ny * pen * yScale; a.z -= nz * pen;
+                    b.x += nx * pen; b.y += ny * pen * yScale; b.z += nz * pen;
+                    a.vx -= nx * 0.45f; a.vz -= nz * 0.45f; b.vx += nx * 0.45f; b.vz += nz * 0.45f;
+                    a.vy *= 0.50f; b.vy *= 0.50f;
+                }
+            }
+        }
+
+        if (-0.28f > a.y && 0.074f > a.radius) a.radius += 0.0018f;
+        if (-0.695f + a.radius >= a.y) {
+            a.y = -0.695f + a.radius;
+            if (-1.8f > a.vy) {
+                a.vy = fabsf(a.vy) * (0.35f + (fastRand100()) * 0.003f);
+                a.vx += ((fastRand100()) - 50) * 0.032f; a.vz += ((fastRand100()) - 50) * 0.032f;
+            } else {
+                a.vy = 0.0f; a.vx = a.vx * 0.88f + (a.x * 0.012f); a.vz = a.vz * 0.88f + (a.z * 0.012f);
+            }
+        }
+        if (a.y < 0.05f && a.y > -0.22f && fabsf(a.vy) < 1.2f) {
+            a.y -= 0.025f;
+            if (a.y < -0.22f) a.y = -0.22f;
+            if (a.vy > 0.0f) a.vy = 0.0f;
+        }
+        if (a.x < -1.03f) { a.x = -1.03f; a.vx *= -0.4f; }
+        if (a.x >  1.03f) { a.x =  1.03f; a.vx *= -0.4f; }
+        if (a.z < -1.03f) { a.z = -1.03f; a.vz *= -0.4f; }
+        if (a.z >  1.03f) { a.z =  1.03f; a.vz *= -0.4f; }
+    }
+}
+
+static int s_gridYStart = 1, s_gridYEnd2 = 25;
+void tevFluidUpdateTEV() {
+    runAllTEVPhysicsPasses();
+    int clearRows = s_prevMaxY - s_prevMinY + 1;
+    if (clearRows > 0) {
+        memset(&grid[s_prevMinY][0][0], 0, (size_t)clearRows * NZ * NX * sizeof(float));
+        memset(&vIdx[s_prevMinY][0][0], 0, (size_t)clearRows * NZ * NX * sizeof(u8));
+    }
+
+    int minIy = NY - 2, maxIy = 1;
+    for (int i = 0; i != TEV_MAX_PARTICLES; ++i) {
+        const FluidParticle& p = s_parts[i];
+        if (!p.active) continue;
+
+        float rad = (p.y > -0.15f) ? 0.155f : fmaxf(0.155f, p.radius * 2.3f);
+        float r2 = rad * rad;
+        float invR2 = 1.0f / r2;
+        int ix0 = (int)((p.x - rad - minX) / dx), ix1 = (int)((p.x + rad - minX) / dx);
+        int iy0 = (int)((p.y - rad - minY) / dy), iy1 = (int)((p.y + rad - minY) / dy);
+        int iz0 = (int)((p.z - rad - minZ) / dz), iz1 = (int)((p.z + rad - minZ) / dz);
+        ix0 = 1 > ix0 ? 1 : ix0; ix1 = ix1 >= NX - 1 ? NX - 2 : ix1;
+        iy0 = 1 > iy0 ? 1 : iy0; iy1 = iy1 >= NY - 1 ? NY - 2 : iy1;
+        if (minIy > iy0) minIy = iy0;
+        if (iy1 > maxIy) maxIy = iy1;
+        iz0 = 1 > iz0 ? 1 : iz0; iz1 = iz1 >= NZ - 1 ? NZ - 2 : iz1;
+
+        for (int iy = iy0; iy <= iy1; ++iy) {
+            float wy = (minY + iy * dy) - p.y;
+            float wy2 = wy * wy;
+            for (int iz = iz0; iz <= iz1; ++iz) {
+                float wz = (minZ + iz * dz) - p.z;
+                float wyz2 = wy2 + wz * wz;
+                for (int ix = ix0; ix <= ix1; ++ix) {
+                    float wx = (minX + ix * dx) - p.x;
+                    float d2 = wyz2 + wx * wx;
+                    if (r2 > d2) {
+                        float q = 1.0f - d2 * invR2;
+                        grid[iy][iz][ix] += q * q;
+                    }
+                }
+            }
+        }
+    }
+
+    int yStart = 1 > minIy ? 1 : minIy;
+    int yEnd = (NY - 1) > (maxIy + 1) ? (maxIy + 1) : (NY - 1);
+    int smStart = yStart > 1 ? yStart - 1 : 0;
+    int smEnd = (NY - 1) > yEnd ? yEnd + 1 : NY;
+    if (smEnd > smStart) {
+        memcpy(&smoothG[smStart][0][0], &grid[smStart][0][0], (size_t)(smEnd - smStart) * NZ * NX * sizeof(float));
+    }
+    s_prevMinY = smStart; s_prevMaxY = smEnd - 1;
+    for (int iy = yStart; iy < yEnd; ++iy)
+        for (int iz = 1; iz != NZ - 1; ++iz)
+            for (int ix = 1; ix != NX - 1; ++ix)
+                grid[iy][iz][ix] = (smoothG[iy][iz][ix]*4.0f + smoothG[iy][iz][ix-1] + smoothG[iy][iz][ix+1] + smoothG[iy][iz-1][ix] + smoothG[iy][iz+1][ix]) * 0.125f;
+
+    for (int iy = 1; iy <= 5 && iy < NY - 1; ++iy) {
+        for (int iz = 1; iz < NZ - 1; ++iz) {
+            grid[iy][iz][0]      = grid[iy][iz][1];
+            grid[iy][iz][NX - 1] = grid[iy][iz][NX - 2];
+        }
+        for (int ix = 0; ix < NX; ++ix) {
+            grid[iy][0][ix]      = grid[iy][1][ix];
+            grid[iy][NZ - 1][ix] = grid[iy][NZ - 2][ix];
+        }
+    }
+    s_gridYStart = yStart;
+    s_gridYEnd2  = (NY - 2) > maxIy ? maxIy : (NY - 2);
+}
+
+void tevFluidDraw(Mtx view) {
+    GX_LoadPosMtxImm(view, GX_PNMTX0);
+    int yStart = s_gridYStart;
+    int yEnd2  = s_gridYEnd2;
+    constexpr float ISO = 0.24f;
+    constexpr int CE[12][2] = {{0,1},{2,3},{4,5},{6,7},{0,2},{1,3},{4,6},{5,7},{0,4},{1,5},{2,6},{3,7}};
+
+    for (int iy = yStart; iy < yEnd2; ++iy) {
+        float y0 = minY + iy * dy;
+        for (int iz = 1; iz != NZ - 2; ++iz) {
+            float z0 = minZ + iz * dz;
+            for (int ix = 1; ix != NX - 2; ++ix) {
+                float c[8] = {
+                    grid[iy][iz][ix],     grid[iy][iz][ix+1],
+                    grid[iy][iz+1][ix],   grid[iy][iz+1][ix+1],
+                    grid[iy+1][iz][ix],   grid[iy+1][iz][ix+1],
+                    grid[iy+1][iz+1][ix], grid[iy+1][iz+1][ix+1]
+                };
+                int mask = 0;
+                for (int k = 0; k != 8; ++k) if (c[k] >= ISO) mask |= (1 << k);
+                if (mask == 0 || mask == 255) continue;
+
+                float sx = 0.0f, sy = 0.0f, sz = 0.0f;
+                int hits = 0;
+                for (int e = 0; e != 12; ++e) {
+                    int a = CE[e][0], b = CE[e][1];
+                    if (((mask >> a) & 1) != ((mask >> b) & 1)) {
+                        float diff = c[b] - c[a]; float t = fabsf(diff) > 1e-6f ? (ISO - c[a]) / diff : 0.5f;
+                        float ax = (a & 1) ? 1.0f : 0.0f, bx = (b & 1) ? 1.0f : 0.0f;
+                        float az = (a & 2) ? 1.0f : 0.0f, bz = (b & 2) ? 1.0f : 0.0f;
+                        float ay = (a & 4) ? 1.0f : 0.0f, by = (b & 4) ? 1.0f : 0.0f;
+                        sx += ax + t * (bx - ax);
+                        sy += ay + t * (by - ay);
+                        sz += az + t * (bz - az);
+                        hits++;
+                    }
+                }
+                float invH = 1.0f / (float)hits;
+                vxPos[iy][iz][ix][0] = fmaxf(-1.04f, fminf(1.04f, minX + (ix + sx * invH) * dx));
+                vxPos[iy][iz][ix][1] = y0 + (sy * invH) * dy;
+                vxPos[iy][iz][ix][2] = fmaxf(-1.04f, fminf(1.04f, z0 + (sz * invH) * dz));
+                float nx = grid[iy][iz][ix - 1] - grid[iy][iz][ix + 1];
+                float ny = grid[iy - 1][iz][ix] - grid[iy + 1][iz][ix];
+                float nz = grid[iy][iz - 1][ix] - grid[iy][iz + 1][ix];
+                float invL = fastInvSqrt(nx*nx + ny*ny + nz*nz);
+                if (invL > 0.0f) { vxNorm[iy][iz][ix][0] = nx*invL; vxNorm[iy][iz][ix][1] = ny*invL; vxNorm[iy][iz][ix][2] = nz*invL; }
+                else { vxNorm[iy][iz][ix][0] = 0.0f; vxNorm[iy][iz][ix][1] = 1.0f; vxNorm[iy][iz][ix][2] = 0.0f; }
+                vIdx[iy][iz][ix] = 1;
+            }
+        }
+    }
+
+    auto emitSN = [&](int ix, int iy, int iz) {
+        GX_Position3f32(vxPos[iy][iz][ix][0], vxPos[iy][iz][ix][1], vxPos[iy][iz][ix][2]);
+        GX_Normal3f32(vxNorm[iy][iz][ix][0], vxNorm[iy][iz][ix][1], vxNorm[iy][iz][ix][2]);
+    };
+
+    static u32 s_quadList[32768];
+    int quadCount = 0;
+    int yStart2 = 2 > yStart ? 2 : yStart;
+    for (int iy = yStart2; iy < yEnd2; ++iy) {
+        for (int iz = 2; iz != NZ - 2; ++iz) {
+            for (int ix = 2; ix != NX - 2; ++ix) {
+                bool p0 = grid[iy][iz][ix] >= ISO;
+                u32 base = (u32)(ix | (iy * 32) | (iz * 1024));
+                if (p0 != (grid[iy][iz][ix+1] >= ISO) && vIdx[iy][iz][ix] && vIdx[iy-1][iz][ix] && vIdx[iy-1][iz-1][ix] && vIdx[iy][iz-1][ix]) {
+                    if (32768 > quadCount) s_quadList[quadCount++] = base;
+                }
+                if (p0 != (grid[iy+1][iz][ix] >= ISO) && vIdx[iy][iz][ix] && vIdx[iy][iz][ix-1] && vIdx[iy][iz-1][ix-1] && vIdx[iy][iz-1][ix]) {
+                    if (32768 > quadCount) s_quadList[quadCount++] = base | 32768u;
+                }
+                if (p0 != (grid[iy][iz+1][ix] >= ISO) && vIdx[iy][iz][ix] && vIdx[iy-1][iz][ix] && vIdx[iy-1][iz][ix-1] && vIdx[iy][iz][ix-1]) {
+                    if (32768 > quadCount) s_quadList[quadCount++] = base | 65536u;
+                }
+            }
+        }
+    }
+    if (quadCount == 0) return;
+
+    GX_ClearVtxDesc();
+    GX_SetVtxDesc(GX_VA_POS, GX_DIRECT);
+    GX_SetVtxDesc(GX_VA_NRM, GX_DIRECT);
+    GX_SetVtxAttrFmt(GX_VTXFMT2, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);
+    GX_SetVtxAttrFmt(GX_VTXFMT2, GX_VA_NRM, GX_NRM_XYZ, GX_F32, 0);
+    GX_SetChanCtrl(GX_COLOR0A0, GX_ENABLE, GX_SRC_REG, GX_SRC_VTX, GX_LIGHT0, GX_DF_CLAMP, GX_AF_NONE);
+    GX_SetChanCtrl(GX_COLOR0A0, GX_ENABLE, GX_SRC_REG, GX_SRC_REG, GX_LIGHT0, GX_DF_CLAMP, GX_AF_NONE);
+    GX_SetChanMatColor(GX_COLOR0A0, (GXColor){ 142, 54, 10, 255 });
+    GX_SetNumTevStages(2);
+    // Stage 0: Deep shadow tint (K0) + diffuse lighting (RASC)
+    GX_SetTevKColor(GX_KCOLOR0, (GXColor){ 26, 10, 2, 255 });
+    GX_SetTevKColorSel(GX_TEVSTAGE0, GX_TEV_KCSEL_K0);
+    GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLOR0A0);
+    GX_SetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_ONE, GX_CC_RASC, GX_CC_KONST);
+    GX_SetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+    // Stage 1: Squared specular sheen (RASC * RASC * K1) on lit wave crests
+    GX_SetTevKColor(GX_KCOLOR1, (GXColor){ 78, 38, 14, 255 });
+    GX_SetTevKColorSel(GX_TEVSTAGE1, GX_TEV_KCSEL_K1);
+    GX_SetTevOrder(GX_TEVSTAGE1, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLOR0A0);
+    GX_SetTevColorIn(GX_TEVSTAGE1, GX_CC_ZERO, GX_CC_RASC, GX_CC_RASC, GX_CC_ZERO);
+    GX_SetTevColorOp(GX_TEVSTAGE1, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVREG0);
+    GX_SetNumTevStages(3);
+    GX_SetTevKColorSel(GX_TEVSTAGE2, GX_TEV_KCSEL_K1);
+    GX_SetTevSwapMode(GX_TEVSTAGE2, GX_TEV_SWAP0, GX_TEV_SWAP0);
+    GX_SetTevOrder(GX_TEVSTAGE2, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLORNULL);
+    GX_SetTevColorIn(GX_TEVSTAGE2, GX_CC_ZERO, GX_CC_C0, GX_CC_KONST, GX_CC_CPREV);
+    GX_SetTevColorOp(GX_TEVSTAGE2, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+
+    GX_Begin(GX_QUADS, GX_VTXFMT2, quadCount * 4);
+    for (int q = 0; q != quadCount; ++q) {
+        u32 code = s_quadList[q];
+        int ix = code & 31;
+        int iy = (code >> 5) & 31;
+        int iz = (code >> 10) & 31;
+        if (code & 32768u) {
+            emitSN(ix, iy, iz); emitSN(ix-1, iy, iz); emitSN(ix-1, iy, iz-1); emitSN(ix, iy, iz-1);
+        } else if (code & 65536u) {
+            emitSN(ix, iy, iz); emitSN(ix, iy-1, iz); emitSN(ix-1, iy-1, iz); emitSN(ix-1, iy, iz);
+        } else {
+            emitSN(ix, iy, iz); emitSN(ix, iy-1, iz); emitSN(ix, iy-1, iz-1); emitSN(ix, iy, iz-1);
+        }
+    }
+    GX_End();
+
+    GX_ClearVtxDesc();
+    GX_SetVtxDesc(GX_VA_POS, GX_DIRECT);
+    GX_SetVtxDesc(GX_VA_NRM, GX_DIRECT);
+    GX_SetVtxDesc(GX_VA_CLR0, GX_DIRECT);
+    GX_SetChanCtrl(GX_COLOR0A0, GX_ENABLE, GX_SRC_REG, GX_SRC_VTX, GX_LIGHT0, GX_DF_CLAMP, GX_AF_NONE);
+    GX_SetNumTevStages(1);
+    GX_SetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
+    GX_SetChanCtrl(GX_COLOR0A0, GX_ENABLE, GX_SRC_REG, GX_SRC_VTX, GX_LIGHT0, GX_DF_CLAMP, GX_AF_NONE);
+    GX_SetChanMatColor(GX_COLOR0A0, (GXColor){ 255, 255, 255, 255 });
+}

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<app version="1">
+  <name>Wii TEV Fluid Demo</name>
+  <coder>KostyaTheSon</coder>
+  <version>1.0</version>
+  <release_date>20261217000000</release_date>
+  <short_description>Hardware-abused TEV GPGPU fluid physics.</short_description>
+  <long_description>This demo includes... an ass, just an ass and a box. Oh, and 1,024 particles screaming for mercy inside the ATI Hollywood's fixed-function Texture Environment (TEV) unit, forced to do GPGPU physics against their will at 60 FPS on real 2006 Wii silicon!
+
+    Features:
+    - Zero shaders, pure TEV torture (64x16 swizzled RGBA8 tiles)
+    - Raw GX_PeekARGB eDRAM readbacks because GX_CopyTex wakes up choosing violence and nukes the vertex descriptors
+    - Real-time 24x28x24 volumetric fluid meshing with classic PhysX specular sheen
+    - Bare-metal hardware-safe madness</long_description>
+  <no_ios_reload/>
+</app>
