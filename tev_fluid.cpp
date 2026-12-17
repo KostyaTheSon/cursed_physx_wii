@@ -60,13 +60,14 @@ static u8 s_velDampOut[VEL_TILE_W * VEL_TILE_H * 4] ATTRIBUTE_ALIGN(32);
 static u8 s_gravOut[VEL_TILE_W * VEL_TILE_H * 4]    ATTRIBUTE_ALIGN(32);
 static u8 s_posStepOut[VEL_TILE_W * VEL_TILE_H * 4] ATTRIBUTE_ALIGN(32);
 static u8 s_posClampOut[VEL_TILE_W * VEL_TILE_H * 4] ATTRIBUTE_ALIGN(32);
+static u8 s_sphereOut[VEL_TILE_W * VEL_TILE_H * 4]   ATTRIBUTE_ALIGN(32);
 static s8 s_velSign[TEV_MAX_PARTICLES][3];
 
 static bool s_velDampReady = false;
 static bool s_gravReady    = false;
 static bool s_posStepReady = false;
 
-static GXTexObj s_velDragTexObj, s_gravTexObj, s_posStepTexObj, s_posVelTexObj, s_posClampTexObj;
+static GXTexObj s_velDragTexObj, s_gravTexObj, s_posStepTexObj, s_posVelTexObj, s_posClampTexObj, s_sphereTexObj;
 
 static inline u32 texelOffsetRGBA8(int x, int y, int width) {
     return (((y >> 2) * (width >> 2) + (x >> 2)) * 64) + (((y & 3) * 4) + (x & 3)) * 2;
@@ -276,7 +277,7 @@ static void runAllTEVPhysicsPasses() {
     // K0 = min bounds: X=-1.03f (8), Y=-0.66f (8), Z=-1.03f (8)
     // K1 = max bounds: X=+1.03f (240), Y=+1.12f (208), Z=+1.03f (240)
     GX_SetTevKColor(GX_KCOLOR0, (GXColor){ 8, 8, 8, 255 });
-    GX_SetTevKColor(GX_KCOLOR1, (GXColor){ 240, 208, 240, 255 });
+    GX_SetTevKColor(GX_KCOLOR1, (GXColor){ 240, 252, 252, 255 });
     GX_SetTevKColor(GX_KCOLOR2, (GXColor){ 64, 0, 32, 128 });
 
     // Stage 0: Color clamps X >= K0.r; Alpha sets 128 if K0.g > TEXC.g (floor hit)
@@ -342,13 +343,107 @@ static void runAllTEVPhysicsPasses() {
     drawGPGPUQuad();
     queueEFBTileRGBA8(s_posClampOut);
 
-    // Single hardware sync + cache invalidation for all 4 DMA bursts
+    // Pass 5 (Piece 3A): 10-Stage TEV Euclidean Squared-Distance Sphere Deflector
+    // Outputs hit flags in Red channel (s_sphereOut[off+1]): 0x80 = Sphere 1, 0x40 = Sphere 2
+    // Sphere 1: (-0.17, 1.38, 0.0) -> POS8 (104, 236, 124)
+    // Sphere 2: (+0.17, 1.38, 0.0) -> POS8 (144, 236, 124)
+    // Radius^2 * 4 threshold in K2.r = 37 (R = 0.435f)
+    GX_InitTexObj(&s_sphereTexObj, s_posStepOut, VEL_TILE_W, VEL_TILE_H, GX_TF_RGBA8, GX_CLAMP, GX_CLAMP, GX_FALSE);
+    GX_InitTexObjLOD(&s_sphereTexObj, GX_NEAR, GX_NEAR, 0.0f, 0.0f, 0.0f, GX_FALSE, GX_FALSE, GX_ANISO_1);
+    GX_LoadTexObj(&s_sphereTexObj, GX_TEXMAP0);
+    GX_SetNumTevStages(10);
+    GX_SetTevKColor(GX_KCOLOR0, (GXColor){ 104, 236, 124, 255 }); // Sphere 1 center
+    GX_SetTevKColor(GX_KCOLOR1, (GXColor){ 144, 236, 124, 255 }); // Sphere 2 center
+    GX_SetTevKColor(GX_KCOLOR2, (GXColor){ 37,  128, 64,  255 }); // R=thresh(37), G=hit1(128), B=hit2(64)
+
+    // SWAP1: R <- G; SWAP2: R <- B
+    GX_SetTevSwapModeTable(GX_TEV_SWAP1, GX_CH_GREEN, GX_CH_RED,   GX_CH_BLUE, GX_CH_ALPHA);
+    GX_SetTevSwapModeTable(GX_TEV_SWAP2, GX_CH_BLUE,  GX_CH_GREEN, GX_CH_RED,  GX_CH_ALPHA);
+
+    // --- Sphere 1 ---
+    // Stage 0: C0 = max(TEXC - K0, 0)
+    GX_SetTevKColorSel(GX_TEVSTAGE0, GX_TEV_KCSEL_K0);
+    GX_SetTevSwapMode(GX_TEVSTAGE0, GX_TEV_SWAP0, GX_TEV_SWAP0);
+    GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLORNULL);
+    GX_SetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_KONST, GX_CC_ONE, GX_CC_TEXC);
+    GX_SetTevColorOp(GX_TEVSTAGE0, GX_TEV_SUB, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVREG0);
+
+    // Stage 1: C0 = |TEXC - K0| = C0 + max(K0 - TEXC, 0)
+    GX_SetTevKColorSel(GX_TEVSTAGE1, GX_TEV_KCSEL_K0);
+    GX_SetTevSwapMode(GX_TEVSTAGE1, GX_TEV_SWAP0, GX_TEV_SWAP0);
+    GX_SetTevOrder(GX_TEVSTAGE1, GX_TEXCOORD0, GX_TEXMAP0, GX_COLORNULL);
+    GX_SetTevColorIn(GX_TEVSTAGE1, GX_CC_C0, GX_CC_TEXC, GX_CC_ONE, GX_CC_KONST);
+    GX_SetTevColorOp(GX_TEVSTAGE1, GX_TEV_SUB, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVREG0);
+
+    // Stage 2: C1 = 4 * (dx1^2, dy1^2, dz1^2)
+    GX_SetTevSwapMode(GX_TEVSTAGE2, GX_TEV_SWAP0, GX_TEV_SWAP0);
+    GX_SetTevOrder(GX_TEVSTAGE2, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLORNULL);
+    GX_SetTevColorIn(GX_TEVSTAGE2, GX_CC_ZERO, GX_CC_C0, GX_CC_C0, GX_CC_ZERO);
+    GX_SetTevColorOp(GX_TEVSTAGE2, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_4, GX_TRUE, GX_TEVREG1);
+
+    // Stage 3: CPREV.r = C1.r + C1.g (via SWAP1 on C1)
+    GX_SetTevSwapMode(GX_TEVSTAGE3, GX_TEV_SWAP1, GX_TEV_SWAP0);
+    GX_SetTevOrder(GX_TEVSTAGE3, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLORNULL);
+    GX_SetTevColorIn(GX_TEVSTAGE3, GX_CC_ZERO, GX_CC_C1, GX_CC_ONE, GX_CC_ZERO);
+    GX_SetTevColorOp(GX_TEVSTAGE3, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+
+    // Stage 4: CPREV.r = C1.r + C1.g + C1.b (= 4*d1^2)
+    GX_SetTevSwapMode(GX_TEVSTAGE4, GX_TEV_SWAP2, GX_TEV_SWAP0);
+    GX_SetTevOrder(GX_TEVSTAGE4, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLORNULL);
+    GX_SetTevColorIn(GX_TEVSTAGE4, GX_CC_CPREV, GX_CC_C1, GX_CC_ONE, GX_CC_ZERO);
+    GX_SetTevColorOp(GX_TEVSTAGE4, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+
+    // Stage 5: C2.r = (K2.r > CPREV.r) ? K2.g (128) : 0  [Sphere 1 Hit Flag]
+    GX_SetTevKColorSel(GX_TEVSTAGE5, GX_TEV_KCSEL_K2);
+    GX_SetTevSwapMode(GX_TEVSTAGE5, GX_TEV_SWAP0, GX_TEV_SWAP0);
+    GX_SetTevOrder(GX_TEVSTAGE5, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLORNULL);
+    GX_SetTevColorIn(GX_TEVSTAGE5, GX_CC_KONST, GX_CC_CPREV, GX_CC_HALF, GX_CC_ZERO);
+    GX_SetTevColorOp(GX_TEVSTAGE5, GX_TEV_COMP_R8_GT, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVREG2);
+
+    // --- Sphere 2 ---
+    // Stage 6: C0 = |TEXC - K1| (two-part abs via Stage 6 + Stage 7)
+    GX_SetTevKColorSel(GX_TEVSTAGE6, GX_TEV_KCSEL_K1);
+    GX_SetTevSwapMode(GX_TEVSTAGE6, GX_TEV_SWAP0, GX_TEV_SWAP0);
+    GX_SetTevOrder(GX_TEVSTAGE6, GX_TEXCOORD0, GX_TEXMAP0, GX_COLORNULL);
+    GX_SetTevColorIn(GX_TEVSTAGE6, GX_CC_ZERO, GX_CC_KONST, GX_CC_ONE, GX_CC_TEXC);
+    GX_SetTevColorOp(GX_TEVSTAGE6, GX_TEV_SUB, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVREG0);
+
+    GX_SetTevKColorSel(GX_TEVSTAGE7, GX_TEV_KCSEL_K1);
+    GX_SetTevSwapMode(GX_TEVSTAGE7, GX_TEV_SWAP0, GX_TEV_SWAP0);
+    GX_SetTevOrder(GX_TEVSTAGE7, GX_TEXCOORD0, GX_TEXMAP0, GX_COLORNULL);
+    GX_SetTevColorIn(GX_TEVSTAGE7, GX_CC_C0, GX_CC_TEXC, GX_CC_ONE, GX_CC_KONST);
+    GX_SetTevColorOp(GX_TEVSTAGE7, GX_TEV_SUB, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVREG0);
+
+    // Stage 8: C1 = 4 * (dx2^2, dy2^2, dz2^2)
+    GX_SetTevSwapMode(GX_TEVSTAGE8, GX_TEV_SWAP0, GX_TEV_SWAP0);
+    GX_SetTevOrder(GX_TEVSTAGE8, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLORNULL);
+    GX_SetTevColorIn(GX_TEVSTAGE8, GX_CC_ZERO, GX_CC_C0, GX_CC_C0, GX_CC_ZERO);
+    GX_SetTevColorOp(GX_TEVSTAGE8, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_4, GX_TRUE, GX_TEVREG1);
+
+    // Stage 9: CPREV.r = (K2.r > C1.r) ? (C2.r + K2.b (64)) : C2.r
+    GX_SetTevKColorSel(GX_TEVSTAGE9, GX_TEV_KCSEL_K2);
+    GX_SetTevSwapMode(GX_TEVSTAGE9, GX_TEV_SWAP0, GX_TEV_SWAP0);
+    GX_SetTevOrder(GX_TEVSTAGE9, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLORNULL);
+    GX_SetTevColorIn(GX_TEVSTAGE9, GX_CC_KONST, GX_CC_C1, GX_CC_HALF, GX_CC_ZERO);
+    GX_SetTevColorOp(GX_TEVSTAGE9, GX_TEV_COMP_R8_GT, GX_TB_ZERO, GX_CS_DIVIDE_2, GX_TRUE, GX_TEVPREV);
+
+    // Stage 10: CPREV = CPREV + C2 (combines Sphere 1 0x80 and Sphere 2 0x40 flags into Red)
+    GX_SetNumTevStages(11);
+    GX_SetTevSwapMode(GX_TEVSTAGE10, GX_TEV_SWAP0, GX_TEV_SWAP0);
+    GX_SetTevOrder(GX_TEVSTAGE10, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLORNULL);
+    GX_SetTevColorIn(GX_TEVSTAGE10, GX_CC_CPREV, GX_CC_C2, GX_CC_ONE, GX_CC_ZERO);
+    GX_SetTevColorOp(GX_TEVSTAGE10, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+
+    queueEFBTileRGBA8(s_sphereOut);
+
+    // Single hardware sync + cache invalidation for all 5 DMA bursts
     GX_PixModeSync();
     GX_DrawDone();
     DCInvalidateRange(s_velDampOut, sizeof(s_velDampOut));
     DCInvalidateRange(s_gravOut, sizeof(s_gravOut));
     DCInvalidateRange(s_posStepOut, sizeof(s_posStepOut));
     DCInvalidateRange(s_posClampOut, sizeof(s_posClampOut));
+    DCInvalidateRange(s_sphereOut, sizeof(s_sphereOut));
 
     restoreRealWii3DState();
     s_velDampReady = s_gravReady = s_posStepReady = true;
@@ -379,6 +474,27 @@ static void applyAllTEVPhysicsReadback() {
         if (fabsf(a.z) > 0.98f) a.z = 0.85f * a.z + 0.15f * tevZ;
         if (a.y <= -0.15f && tevY < a.y) a.y = 0.92f * a.y + 0.08f * tevY;
         if (a.y > 0.0f) { a.vx *= 0.85f; a.vz *= 0.85f; }
+
+        u8 sphMask = s_sphereOut[off + 1];
+        if (sphMask & 0xC0) {
+            const float scx = (sphMask & 0x80) ? -0.17f : 0.17f;
+            const float scy = 1.38f, scz = 0.0f, sRad = 0.40f + a.radius;
+            float dx = a.x - scx, dy = a.y - scy, dz = a.z - scz;
+            float d2 = dx*dx + dy*dy + dz*dz;
+            if (d2 < sRad * sRad && d2 > 1e-6f) {
+                float invD = fastInvSqrt(d2);
+                float d = d2 * invD;
+                float nx = dx * invD, ny = dy * invD, nz = dz * invD;
+                float pen = sRad - d;
+                a.x += nx * pen; a.y += ny * pen; a.z += nz * pen;
+                float vn = a.vx * nx + a.vy * ny + a.vz * nz;
+                if (vn < 0.0f) {
+                    a.vx -= 1.25f * vn * nx;
+                    a.vy -= 1.25f * vn * ny;
+                    a.vz -= 1.25f * vn * nz;
+                }
+            }
+        }
     }
 }
 
