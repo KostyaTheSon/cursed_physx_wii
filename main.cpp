@@ -177,19 +177,35 @@ int main() {
                 snprintf(rmsg, sizeof(rmsg), "FOUND %d STORAGES! <%s> L/R: PICK A: SAVE 1: BACK", storageCount, storages[storageSel].label);
             } else {
                 const char* devName = (storageCount > 0) ? storages[storageSel].label : "NO STORAGE";
-                char wStr[16] = {}, hStr[16] = {};
-                int wDigits[5] = { (ppmW / 10000) % 10, (ppmW / 1000) % 10, (ppmW / 100) % 10, (ppmW / 10) % 10, ppmW % 10 };
-                int hDigits[5] = { (ppmH / 10000) % 10, (ppmH / 1000) % 10, (ppmH / 100) % 10, (ppmH / 10) % 10, ppmH % 10 };
-                int wp = 0, hp = 0;
-                for (int i = 0; i < 5; ++i) {
-                    if (resDigitIdx == i) wp += snprintf(wStr + wp, sizeof(wStr) - wp, "[%d]", wDigits[i]);
-                    else                  wp += snprintf(wStr + wp, sizeof(wStr) - wp, "%d", wDigits[i]);
-                    if (resDigitIdx == i + 5) hp += snprintf(hStr + hp, sizeof(hStr) - hp, "[%d]", hDigits[i]);
-                    else                      hp += snprintf(hStr + hp, sizeof(hStr) - hp, "%d", hDigits[i]);
+                char wStr[16], hStr[16];
+                if (ppmW >= 10000 || resDigitIdx == 0) snprintf(wStr, sizeof(wStr), "%05d", ppmW);
+                else                                  snprintf(wStr, sizeof(wStr), "%d", ppmW);
+
+                if (ppmH >= 10000 || resDigitIdx == 5) snprintf(hStr, sizeof(hStr), "%05d", ppmH);
+                else                                  snprintf(hStr, sizeof(hStr), "%d", ppmH);
+
+                // Compute exact character index of the active digit for the 'V' down-arrow indicator
+                int wLen = (int)strlen(wStr);
+                int hLen = (int)strlen(hStr);
+                int arrowCharIdx = 5; // "TGA: " is 5 chars
+                if (resDigitIdx < 5) {
+                    int posFromRight = 4 - resDigitIdx;
+                    arrowCharIdx += (wLen - 1 - posFromRight);
+                } else {
+                    int posFromRight = 9 - resDigitIdx;
+                    arrowCharIdx += wLen + 1 + (hLen - 1 - posFromRight);
                 }
-                snprintf(rmsg, sizeof(rmsg), "TGA: %sX%s (%s) L/R:DIGIT U/D:VAL A:SAVE", wStr, hStr, devName);
+
+                char arrowLine[64];
+                int padChars = (arrowCharIdx > 0 && arrowCharIdx < 60) ? arrowCharIdx : 5;
+                memset(arrowLine, ' ', padChars);
+                arrowLine[padChars]     = 'V';
+                arrowLine[padChars + 1] = '\0';
+
+                tevFluidDrawHudText(arrowLine, 24.0f, 10.0f, 2.0f, 255, 220, 90);
+                snprintf(rmsg, sizeof(rmsg), "TGA: %sX%s  %s  L/R:DIGIT U/D:VAL A:SAVE", wStr, hStr, devName);
             }
-            tevFluidDrawHudText(rmsg, 24.0f, 24.0f, 2.0f, 120, 220, 90);
+            tevFluidDrawHudText(rmsg, 24.0f, 26.0f, 2.0f, 120, 220, 90);
         }
 
         gxVideoSwapBuffers();
