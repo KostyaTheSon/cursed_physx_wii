@@ -1,5 +1,6 @@
 #include "gx_video.h"
 #include "tev_fluid.h"
+#include "scene_models.h"
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -604,7 +605,7 @@ void tevFluidStep(int frame) {
                 } else {
                     float invD = fastInvSqrt(d2); float d = d2 * invD; float pen = (rSum - d) * 0.52f;
                     float nx = dxp * invD, ny = dyp * invD, nz = dzp * invD;
-                    a.x -= nx * pen; float yScale = (-0.25f > a.y && 0.35f > fabsf(a.vy)) ? 0.25f : 1.0f; a.y -= ny * pen * yScale; a.z -= nz * pen;
+                    a.x -= nx * pen; float yScale = 1.0f; a.y -= ny * pen * yScale; a.z -= nz * pen;
                     b.x += nx * pen; b.y += ny * pen * yScale; b.z += nz * pen;
                     float impScale = (frame >= 945) ? 0.12f : 0.45f;
                     a.vx -= nx * impScale; a.vz -= nz * impScale; b.vx += nx * impScale; b.vz += nz * impScale;
@@ -631,11 +632,7 @@ void tevFluidStep(int frame) {
                 a.vy = 0.0f; a.vx = a.vx * 0.88f + (a.x * 0.012f); a.vz = a.vz * 0.88f + (a.z * 0.012f);
             }
         }
-        if (a.y < 0.05f && a.y > -0.22f && fabsf(a.vy) < 1.2f) {
-            a.y -= 0.025f;
-            if (a.y < -0.22f) a.y = -0.22f;
-            if (a.vy > 0.0f) a.vy = 0.0f;
-        }
+
         if (a.x < -1.03f) { a.x = -1.03f; a.vx *= -0.4f; }
         if (a.x >  1.03f) { a.x =  1.03f; a.vx *= -0.4f; }
         if (a.z < -1.03f) { a.z = -1.03f; a.vz *= -0.4f; }
@@ -653,6 +650,20 @@ void tevFluidUpdateTEV() {
     }
 
     int minIy = NY - 2, maxIy = 1;
+    float sumSettledY = 0.0f;
+    int settledCnt = 0;
+    for (int i = 0; i != TEV_MAX_PARTICLES; ++i) {
+        if (s_parts[i].active && s_parts[i].y < 0.02f && fabsf(s_parts[i].vy) < 0.6f) {
+            sumSettledY += s_parts[i].y;
+            settledCnt++;
+        }
+    }
+    if (settledCnt > 16) {
+        float targetPoolY = (sumSettledY / (float)settledCnt) + 0.075f;
+        if (targetPoolY < -0.68f) targetPoolY = -0.68f;
+        if (targetPoolY > -0.06f) targetPoolY = -0.06f;
+        s_poolY = 0.90f * s_poolY + 0.10f * targetPoolY;
+    }
     for (int i = 0; i != TEV_MAX_PARTICLES; ++i) {
         const FluidParticle& p = s_parts[i];
         if (!p.active || p.y < s_poolY - 0.08f) continue;
@@ -909,9 +920,14 @@ void tevFluidDraw(Mtx view) {
         tevFluidDrawHudText("ORANGE: 1024 PARTICLES  B: MESH  1: TGA  2: HUD", 24.0f, 438.0f, 2.0f, 240, 200, 140);
         return;
     }
+    // Draw solid under-surface liquid fill directly beneath the Surface Nets top skin
+    if (s_poolY > -0.68f) {
+        sceneDrawPoolSurface(view, s_poolY - 0.025f);
+    }
+
     int yStart = s_gridYStart;
     int yEnd2  = s_gridYEnd2;
-    int subStart = (int)((s_poolY - minY) / dy);
+    int subStart = (int)((s_poolY - minY) / dy) - 1;
     if (subStart > yStart) yStart = subStart;
     constexpr float ISO = 0.20f;
     constexpr int CE[12][2] = {{0,1},{2,3},{4,5},{6,7},{0,2},{1,3},{4,6},{5,7},{0,4},{1,5},{2,6},{3,7}};
