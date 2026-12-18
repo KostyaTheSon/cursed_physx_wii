@@ -29,6 +29,8 @@ static int s_spawnCursor = 0;
 static float s_poolY = -0.695f;
 static bool s_debugParticles = false;
 static bool s_showHud = true;
+bool tevFluidGetHud() { return s_showHud; }
+void tevFluidSetHud(bool show) { s_showHud = show; }
 void tevFluidToggleHud() { s_showHud = !s_showHud; }
 void tevFluidToggleVisualizer() { s_debugParticles = !s_debugParticles; }
 static int s_prevMinY = 1, s_prevMaxY = 46;
@@ -761,7 +763,7 @@ void tevFluidUpdateTEV() {
     s_gridYEnd2  = (NY - 2) > maxIy ? maxIy : (NY - 2);
 }
 
-static void drawHudText(const char* str, float x0, float y0, float sc, u8 r, u8 g, u8 b) {
+void tevFluidDrawHudText(const char* str, float x0, float y0, float sc, u8 r, u8 g, u8 b) {
     if (!s_showHud) return;
     static const char* GLYPHS[38] = {
         "010101111101101","110101110101110","011100100100011","110101101101110","111100110100111",
@@ -873,8 +875,8 @@ void tevFluidDraw(Mtx view) {
             }
             GX_End();
         }
-        drawHudText("TEV 3D DENSITY ATLAS 48 SLICES", 24.0f, 126.0f, 2.0f, 130, 220, 90);
-        drawHudText("ORANGE: 1024 PARTICLES  B/1: MESH  2: HUD", 24.0f, 438.0f, 2.0f, 240, 200, 140);
+        tevFluidDrawHudText("TEV 3D DENSITY ATLAS 48 SLICES", 24.0f, 126.0f, 2.0f, 130, 220, 90);
+        tevFluidDrawHudText("ORANGE: 1024 PARTICLES  B: MESH  1: PPM  2: HUD", 24.0f, 438.0f, 2.0f, 240, 200, 140);
         return;
     }
     int yStart = s_gridYStart;
@@ -1010,5 +1012,5 @@ void tevFluidDraw(Mtx view) {
     GX_SetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
     GX_SetChanCtrl(GX_COLOR0A0, GX_ENABLE, GX_SRC_REG, GX_SRC_VTX, GX_LIGHT0, GX_DF_CLAMP, GX_AF_NONE);
     GX_SetChanMatColor(GX_COLOR0A0, (GXColor){ 255, 255, 255, 255 });
-    drawHudText("TEV SURFACE NETS  B/1: XRAY  2: HUD", 24.0f, 438.0f, 2.0f, 160, 160, 160);
+    tevFluidDrawHudText("TEV SURFACE NETS  B: XRAY  1: PPM  2: HUD", 24.0f, 438.0f, 2.0f, 160, 160, 160);
 }

@@ -70,6 +70,7 @@ main.o: /home/kostya/codes/cursed_ass_physx_demo/./main.cpp \
  /opt/devkitpro/libogc/include/bte/bd_addr.h \
  /opt/devkitpro/libogc/include/aesndlib.h \
  /home/kostya/codes/cursed_ass_physx_demo/./gx_video.h \
+ /home/kostya/codes/cursed_ass_physx_demo/./render_system.h \
  /home/kostya/codes/cursed_ass_physx_demo/./tev_fluid.h \
  /home/kostya/codes/cursed_ass_physx_demo/./scene_models.h \
  /home/kostya/codes/cursed_ass_physx_demo/build/fluid_sfx_bin.h
@@ -144,6 +145,7 @@ main.o: /home/kostya/codes/cursed_ass_physx_demo/./main.cpp \
 /opt/devkitpro/libogc/include/bte/bd_addr.h:
 /opt/devkitpro/libogc/include/aesndlib.h:
 /home/kostya/codes/cursed_ass_physx_demo/./gx_video.h:
+/home/kostya/codes/cursed_ass_physx_demo/./render_system.h:
 /home/kostya/codes/cursed_ass_physx_demo/./tev_fluid.h:
 /home/kostya/codes/cursed_ass_physx_demo/./scene_models.h:
 /home/kostya/codes/cursed_ass_physx_demo/build/fluid_sfx_bin.h:

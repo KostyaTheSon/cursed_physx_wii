@@ -17,7 +17,7 @@ CFLAGS		:=	-g -O2 -Wall $(MACHDEP) $(INCLUDE)
 LDFLAGS		:=	-g $(MACHDEP) -Wl,-Map,$(notdir $@).map
 LD			:=	$(CXX)
 
-LIBS		:=	-laesnd -lwiiuse -lbte -logc -lm
+LIBS		:=	-lfat -laesnd -lwiiuse -lbte -logc -lm
 LIBPATHS	:=	-L$(DEVKITPRO)/libogc/lib/wii
 
 ifneq ($(BUILD),$(notdir $(CURDIR)))
