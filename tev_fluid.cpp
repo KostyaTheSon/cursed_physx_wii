@@ -922,7 +922,7 @@ void tevFluidDraw(Mtx view) {
     }
     // Draw solid under-surface liquid fill directly beneath the Surface Nets top skin
     if (s_poolY > -0.68f) {
-        sceneDrawPoolSurface(view, s_poolY - 0.025f);
+        sceneDrawPoolSurface(view, s_poolY - 0.085f);
     }
 
     int yStart = s_gridYStart;
