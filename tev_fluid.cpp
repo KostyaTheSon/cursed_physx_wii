@@ -30,7 +30,7 @@ static float s_poolY = -0.695f;
 static int s_prevMinY = 1, s_prevMaxY = 26;
 static constexpr int NX = 24, NY = 28, NZ = 24;
 static constexpr float minX = -1.16f, maxX = 1.16f, dx = (maxX - minX) / (NX - 1);
-static constexpr float minY = -0.72f, maxY = 1.25f, dy = (maxY - minY) / (NY - 1);
+static constexpr float minY = -0.72f, maxY = 1.48f, dy = (maxY - minY) / (NY - 1);
 static constexpr float minZ = -1.16f, maxZ = 1.16f, dz = (maxZ - minZ) / (NZ - 1);
 static float grid[NY][NZ][NX];
 static float smoothG[NY][NZ][NX];
@@ -648,16 +648,73 @@ void tevFluidUpdateTEV() {
 
     int yStart = 1 > minIy ? 1 : minIy;
     int yEnd = (NY - 1) > (maxIy + 1) ? (maxIy + 1) : (NY - 1);
-    int smStart = yStart > 1 ? yStart - 1 : 0;
-    int smEnd = (NY - 1) > yEnd ? yEnd + 1 : NY;
-    if (smEnd > smStart) {
-        memcpy(&smoothG[smStart][0][0], &grid[smStart][0][0], (size_t)(smEnd - smStart) * NZ * NX * sizeof(float));
+    s_prevMinY = yStart > 1 ? yStart - 1 : 0;
+    s_prevMaxY = ((NY - 1) > yEnd ? yEnd + 1 : NY) - 1;
+
+    // Hardware TEV bilinear 3D grid smoothing pass (144x128 6x5 slice atlas) — replaces CPU smoothG loop!
+    static constexpr int SM_COLS = 6, SM_W = 144, SM_H = 128;
+    static u8 s_gridAtlas[SM_W * SM_H * 4] ATTRIBUTE_ALIGN(32);
+    static GXTexObj s_gridAtlasObj;
+    memset(s_gridAtlas, 0, sizeof(s_gridAtlas));
+    for (int iy = s_prevMinY; iy <= s_prevMaxY && 30 > iy; ++iy) {
+        int ox = (iy % SM_COLS) * NX, oz = (iy / SM_COLS) * NZ;
+        for (int iz = 0; NZ > iz; ++iz) {
+            for (int ix = 0; NX > ix; ++ix) {
+                int v = (int)(grid[iy][iz][ix] * 128.0f);
+                u8 b = (u8)(v > 255 ? 255 : (0 > v ? 0 : v));
+                u32 off = texelOffsetRGBA8(ox + ix, oz + iz, SM_W);
+                s_gridAtlas[off + 0] = 255; s_gridAtlas[off + 1] = b; s_gridAtlas[off + 32] = b; s_gridAtlas[off + 33] = b;
+            }
+        }
     }
-    s_prevMinY = smStart; s_prevMaxY = smEnd - 1;
-    for (int iy = yStart; iy < yEnd; ++iy)
-        for (int iz = 1; iz != NZ - 1; ++iz)
-            for (int ix = 1; ix != NX - 1; ++ix)
-                grid[iy][iz][ix] = (smoothG[iy][iz][ix]*4.0f + smoothG[iy][iz][ix-1] + smoothG[iy][iz][ix+1] + smoothG[iy][iz-1][ix] + smoothG[iy][iz+1][ix]) * 0.125f;
+    DCFlushRange(s_gridAtlas, sizeof(s_gridAtlas));
+    GX_InvalidateTexAll();
+    GX_SetViewport(0, 0, SM_W, SM_H, 0, 1);
+    GX_SetScissor(0, 0, SM_W, SM_H);
+    Mtx44 ortho; guOrtho(ortho, 0.0f, (f32)SM_H, 0.0f, (f32)SM_W, -1.0f, 1.0f);
+    GX_LoadProjectionMtx(ortho, GX_ORTHOGRAPHIC);
+    Mtx id; guMtxIdentity(id); GX_LoadPosMtxImm(id, GX_PNMTX0);
+    Mtx uvMtx; guMtxScale(uvMtx, 1.0f / (f32)SM_W, 1.0f / (f32)SM_H, 1.0f);
+    GX_LoadTexMtxImm(uvMtx, GX_TEXMTX0, GX_MTX2x4);
+    GX_SetNumTexGens(1);
+    GX_SetTexCoordGen(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_POS, GX_TEXMTX0);
+    GX_SetZMode(GX_FALSE, GX_ALWAYS, GX_FALSE);
+    GX_SetBlendMode(GX_BM_NONE, GX_BL_ONE, GX_BL_ZERO, GX_LO_COPY);
+    GX_SetNumChans(0);
+    GX_InitTexObj(&s_gridAtlasObj, s_gridAtlas, SM_W, SM_H, GX_TF_RGBA8, GX_CLAMP, GX_CLAMP, GX_FALSE);
+    GX_InitTexObjLOD(&s_gridAtlasObj, GX_LINEAR, GX_LINEAR, 0.0f, 0.0f, 0.0f, GX_FALSE, GX_FALSE, GX_ANISO_1);
+    GX_LoadTexObj(&s_gridAtlasObj, GX_TEXMAP0);
+    GX_SetNumTevStages(1);
+    GX_SetTevSwapMode(GX_TEVSTAGE0, GX_TEV_SWAP0, GX_TEV_SWAP0);
+    GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLORNULL);
+    GX_SetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_ZERO, GX_CC_ZERO, GX_CC_TEXC);
+    GX_SetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+    GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
+        GX_Position3f32(0.0f, 0.0f, 0.0f);            GX_Normal3f32(0, 0, 1);
+        GX_Position3f32((f32)SM_W, 0.0f, 0.0f);       GX_Normal3f32(0, 0, 1);
+        GX_Position3f32((f32)SM_W, (f32)SM_H, 0.0f);  GX_Normal3f32(0, 0, 1);
+        GX_Position3f32(0.0f, (f32)SM_H, 0.0f);       GX_Normal3f32(0, 0, 1);
+    GX_End();
+    GX_SetTexCopySrc(0, 0, SM_W, SM_H);
+    GX_SetTexCopyDst(SM_W, SM_H, GX_TF_RGBA8, GX_FALSE);
+    GX_CopyTex(s_gridAtlas, GX_FALSE);
+    GX_PixModeSync(); GX_DrawDone();
+    DCInvalidateRange(s_gridAtlas, sizeof(s_gridAtlas));
+    for (int iy = yStart; yEnd > iy && 30 > iy; ++iy) {
+        int ox = (iy % SM_COLS) * NX, oz = (iy / SM_COLS) * NZ;
+        for (int iz = 1; NZ - 1 > iz; ++iz) {
+            for (int ix = 1; NX - 1 > ix; ++ix) {
+                u32 off = texelOffsetRGBA8(ox + ix, oz + iz, SM_W);
+                grid[iy][iz][ix] = (float)s_gridAtlas[off + 1] * (1.0f / 128.0f);
+            }
+        }
+    }
+    gxReassertSceneFormat();
+    GX_SetCurrentMtx(GX_PNMTX0);
+    GX_SetNumChans(1); GX_SetNumTexGens(0);
+    GX_SetChanCtrl(GX_COLOR0A0, GX_ENABLE, GX_SRC_REG, GX_SRC_VTX, GX_LIGHT0, GX_DF_CLAMP, GX_AF_NONE);
+    GX_SetChanMatColor(GX_COLOR0A0, (GXColor){ 255, 255, 255, 255 });
+    GX_SetNumTevStages(1); GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLOR0A0); GX_SetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
 
     for (int iy = 1; iy <= 5 && iy < NY - 1; ++iy) {
         for (int iz = 1; iz < NZ - 1; ++iz) {
