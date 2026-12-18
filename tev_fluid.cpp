@@ -595,7 +595,7 @@ void tevFluidStep(int frame) {
             float dxp = b.x - a.x, dyp = b.y - a.y, dzp = b.z - a.z, rSum = a.radius + b.radius;
             float d2 = dxp*dxp + dyp*dyp + dzp*dzp;
             if (rSum * rSum > d2 && d2 > 0.000001f) {
-                if (0.055f > a.radius && 0.055f > b.radius && a.y > 0.45f && (((int)(fastRand() & 7u)) == 0)) {
+                if (false && 0.055f > a.radius) {
                     float m1 = a.radius*a.radius*a.radius, m2 = b.radius*b.radius*b.radius, invMt = 1.0f / (m1 + m2);
                     a.x = (a.x*m1 + b.x*m2)*invMt; a.y = (a.y*m1 + b.y*m2)*invMt; a.z = (a.z*m1 + b.z*m2)*invMt;
                     a.vx = (a.vx*m1 + b.vx*m2)*invMt; a.vy = (a.vy*m1 + b.vy*m2)*invMt; a.vz = (a.vz*m1 + b.vz*m2)*invMt;
@@ -913,7 +913,7 @@ void tevFluidDraw(Mtx view) {
     int yEnd2  = s_gridYEnd2;
     int subStart = (int)((s_poolY - minY) / dy);
     if (subStart > yStart) yStart = subStart;
-    constexpr float ISO = 0.24f;
+    constexpr float ISO = 0.20f;
     constexpr int CE[12][2] = {{0,1},{2,3},{4,5},{6,7},{0,2},{1,3},{4,6},{5,7},{0,4},{1,5},{2,6},{3,7}};
 
     for (int iy = yStart; iy < yEnd2; ++iy) {
