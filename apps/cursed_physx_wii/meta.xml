@@ -5,7 +5,7 @@
   <version>1.0</version>
   <release_date>20261218000000</release_date>
   <short_description>Hardware-abused TEV GPGPU fluid physics.</short_description>
-  <long_description>This demo includes... an ass, just an ass and a box. Oh, and 1,024 particles screaming for mercy inside ATI Hollywood's fixed-function Texture Environment (TEV) unit, forced to do GPGPU physics against their will at 60 FPS on real 2006 Wii silicon!
+  <long_description>This demo includes... an ass shitting on a basin. Oh, and 1,024 particles screaming for mercy inside ATI Hollywood's fixed-function Texture Environment (TEV) unit, forced to do GPGPU physics against their will at 60 FPS on real 2006 Wii silicon!
 
 Features:
 - Zero shaders, pure 5-pass TEV torture (64x16 RGBA8 particle tiles + 11-stage sphere SDF)

@@ -1,6 +1,6 @@
 # Cursed Ass PhysX Demo (Wii) — Fluid Physics on TEV 🍑💦
 
-A 100% serious, scientifically rigorous port of the infamous 2014 Nvidia NextGen PhysX demo to a **2006 Nintendo Wii**, featuring... an ass, a box, and **1,024 fluid particles screaming for mercy inside ATI Hollywood's fixed-function Texture Environment (TEV) unit** at a locked **60 FPS** on real hardware.
+A 100% serious, scientifically rigorous port of the infamous 2014 Nvidia NextGen PhysX demo to a **2006 Nintendo Wii**, featuring... an ass shitting on a basin, and **1,024 fluid particles screaming for mercy inside ATI Hollywood's fixed-function Texture Environment (TEV) unit** at a locked **60 FPS** on real hardware.
 
 Zero programmable shaders. Zero compute units. Just pure, unadulterated TEV abuse.
 
