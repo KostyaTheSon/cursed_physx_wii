@@ -608,14 +608,14 @@ void tevFluidStep(int frame) {
                     a.x -= nx * pen; float yScale = 1.0f; a.y -= ny * pen * yScale; a.z -= nz * pen;
                     b.x += nx * pen; b.y += ny * pen * yScale; b.z += nz * pen;
                     float impScale = (frame >= 945) ? 0.14f : 0.55f;
-                    a.vx -= nx * impScale; a.vy -= ny * impScale * 1.35f; a.vz -= nz * impScale;
-                    b.vx += nx * impScale; b.vy += ny * impScale * 1.35f; b.vz += nz * impScale;
+                    a.vx -= nx * impScale; a.vy -= ny * impScale * 0.85f; a.vz -= nz * impScale;
+                    b.vx += nx * impScale; b.vy += ny * impScale * 0.85f; b.vz += nz * impScale;
                     a.vy *= 0.65f; b.vy *= 0.65f;
                 }
             }
         }
 
-        if (0.05f > a.y && 0.096f > a.radius) a.radius += 0.0024f;
+        if (0.05f > a.y && 0.082f > a.radius) a.radius += 0.0024f;
         if (frame >= 945 && a.y < -0.15f) {
             a.vx *= 0.86f;
             a.vz *= 0.86f;
