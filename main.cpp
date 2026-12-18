@@ -109,7 +109,6 @@ int main() {
         sceneDrawBasin(view);
         sceneDrawSphere(view, -0.17f, 1.38f, 0.0f, 0.40f);
         sceneDrawSphere(view,  0.17f, 1.38f, 0.0f, 0.40f);
-        sceneDrawPoolSurface(view, tevFluidGetPoolHeight());
         tevFluidDraw(view);
 
         gxVideoSwapBuffers();
