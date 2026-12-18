@@ -84,8 +84,11 @@ bool renderSystemExportPPM(Mtx view, int outW, int outH, int& shotIdx) {
 
     fprintf(fp, "P6\n%d %d\n255\n", outW, outH);
 
-    int tilesX = (outW + 639) / 640;
-    int tilesY = (outH + 479) / 480;
+    constexpr int PAD = 4;
+    constexpr int STEP_W = 640 - PAD * 2; // 632 inner pixels per tile
+    constexpr int STEP_H = 480 - PAD * 2; // 472 inner pixels per tile
+    int tilesX = (outW + STEP_W - 1) / STEP_W;
+    int tilesY = (outH + STEP_H - 1) / STEP_H;
     int totalTiles = tilesX * tilesY;
 
     const float nearZ = 0.1f, farZ = 100.0f;
@@ -93,12 +96,12 @@ bool renderSystemExportPPM(Mtx view, int outW, int outH, int& shotIdx) {
     const float fullRight = fullTop * gxVideoGetAspect();
 
     for (int ty = 0; ty < tilesY; ++ty) {
-        int yStart = ty * 480;
-        int tileH = (outH - yStart > 480) ? 480 : (outH - yStart);
+        int yStart = ty * STEP_H;
+        int tileH = (outH - yStart > STEP_H) ? STEP_H : (outH - yStart);
 
         for (int tx = 0; tx < tilesX; ++tx) {
-            int xStart = tx * 640;
-            int tileW = (outW - xStart > 640) ? 640 : (outW - xStart);
+            int xStart = tx * STEP_W;
+            int tileW = (outW - xStart > STEP_W) ? STEP_W : (outW - xStart);
 
             // Live progress bar on TV preview
             renderSystemSet3D(view);
@@ -107,12 +110,12 @@ bool renderSystemExportPPM(Mtx view, int outW, int outH, int& shotIdx) {
             tevFluidDrawHudText(msg, 24.0f, 24.0f, 2.0f, 120, 220, 90);
             gxVideoSwapBuffers();
 
-            // Capture sub-frustum tile into 640x480 EFB (HUD disabled for pure 3D capture)
+            // Render full 640x480 EFB with a 4-pixel guard margin around [xStart..xStart+STEP_W, yStart..yStart+STEP_H]
             renderSystemSet3D(view);
-            float u0 = (float)xStart / (float)outW;
-            float u1 = (float)(xStart + tileW) / (float)outW;
-            float v0 = (float)yStart / (float)outH;
-            float v1 = (float)(yStart + tileH) / (float)outH;
+            float u0 = (float)(xStart - PAD) / (float)outW;
+            float u1 = (float)(xStart - PAD + 640) / (float)outW;
+            float v0 = (float)(yStart - PAD) / (float)outH;
+            float v1 = (float)(yStart - PAD + 480) / (float)outH;
 
             Mtx44 subProj;
             guFrustum(subProj,
@@ -134,22 +137,22 @@ bool renderSystemExportPPM(Mtx view, int outW, int outH, int& shotIdx) {
             tevFluidDraw(view);
             tevFluidSetHud(oldHud);
 
-            int copyW = (tileW + 3) & ~3;
-            int copyH = (tileH + 3) & ~3;
             u8 flatFilter[7] = { 0, 0, 0, 64, 0, 0, 0 };
             GX_SetCopyFilter(GX_FALSE, nullptr, GX_TRUE, flatFilter);
-            GX_SetTexCopySrc(0, 0, (u16)copyW, (u16)copyH);
-            GX_SetTexCopyDst((u16)copyW, (u16)copyH, GX_TF_RGBA8, GX_FALSE);
+            GX_SetTexCopySrc(0, 0, 640, 480);
+            GX_SetTexCopyDst(640, 480, GX_TF_RGBA8, GX_FALSE);
             GX_CopyTex(s_tileDMA, GX_TRUE);
             GX_PixModeSync();
             GX_DrawDone();
-            DCInvalidateRange(s_tileDMA, (u32)(copyW * copyH * 4));
+            DCInvalidateRange(s_tileDMA, 640u * 480u * 4u);
 
-            // Unpack tile into contiguous MEM2 scanline strip (zero SD seeks!)
+            // Unpack inner [PAD .. PAD+tileW, PAD .. PAD+tileH] into MEM2 strip — 100% seam-free!
             for (int r = 0; r < tileH; ++r) {
+                int srcR = r + PAD;
                 u8* dst = s_rowStrip + ((size_t)r * (size_t)outW + (size_t)xStart) * 3u;
                 for (int c = 0; c < tileW; ++c) {
-                    u32 off = (((r >> 2) * (copyW >> 2) + (c >> 2)) << 6) + (((r & 3) << 2) + (c & 3)) * 2;
+                    int srcC = c + PAD;
+                    u32 off = (((srcR >> 2) * (640 >> 2) + (srcC >> 2)) << 6) + (((srcR & 3) << 2) + (srcC & 3)) * 2;
                     dst[c * 3 + 0] = s_tileDMA[off + 1];
                     dst[c * 3 + 1] = s_tileDMA[off + 32];
                     dst[c * 3 + 2] = s_tileDMA[off + 33];
