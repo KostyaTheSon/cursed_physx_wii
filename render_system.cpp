@@ -113,6 +113,11 @@ bool renderSystemExportTGA(Mtx view, int outW, int outH, int& shotIdx, const cha
     if (!s_fatMounted) s_fatMounted = fatInitDefault();
     if (!s_fatMounted || !s_tileR8 || !s_tileGB8 || !s_rowStrip) return false;
 
+    const size_t fullImageBytes = (size_t)outW * (size_t)outH * 3u;
+    const size_t availMem2 = ((uintptr_t)SYS_GetArena2Hi() > (uintptr_t)s_rowStrip + 4096u)
+                           ? ((uintptr_t)SYS_GetArena2Hi() - (uintptr_t)s_rowStrip - 4096u) : 0u;
+    const bool fullFrameInMem2 = (fullImageBytes <= availMem2);
+
     char path[64];
     int idx = shotIdx++;
     const char* prefix = (rootPrefix && rootPrefix[0]) ? rootPrefix : "sd:/";
@@ -153,7 +158,7 @@ bool renderSystemExportTGA(Mtx view, int outW, int outH, int& shotIdx, const cha
             if (tx == 0 && (ty % 5) == 0) {
                 renderSystemSet3D(view);
                 char msg[80];
-                snprintf(msg, sizeof(msg), "RENDERING %dX%d ROW %d/%d", outW, outH, ty + 1, tilesY);
+                snprintf(msg, sizeof(msg), "RENDERING %dX%d (%s) ROW %d/%d", outW, outH, fullFrameInMem2 ? "MEM2 FULL" : "MEM2 STRIP", ty + 1, tilesY);
                 tevFluidDrawHudText(msg, 24.0f, 24.0f, 2.0f, 120, 220, 90);
                 gxVideoSwapBuffers();
             }
@@ -200,13 +205,14 @@ bool renderSystemExportTGA(Mtx view, int outW, int outH, int& shotIdx, const cha
             DCInvalidateRange(s_tileGB8, 640u * 480u * 2u);
 
             // Unpack eTC R8 (8x4 blocks) + GB8 (4x4 blocks) from MEM1 into linear RGB24 in MEM2
+            const size_t dstBaseRow = fullFrameInMem2 ? (size_t)yStart : 0u;
             for (int r = 0; r < tileH; ++r) {
                 const int srcR = r + PAD;
                 const u32 r8RowBase  = ((u32)(srcR >> 2) * (640u >> 3)) << 5; // 8x4 tiles = 32B
                 const u32 r8SubRow   = ((u32)(srcR & 3)) << 3;
                 const u32 gbRowBase  = ((u32)(srcR >> 2) * (640u >> 2)) << 5; // 4x4 tiles = 32B
                 const u32 gbSubRow   = ((u32)(srcR & 3)) << 3;
-                u8* __restrict dst   = s_rowStrip + ((size_t)r * (size_t)outW + (size_t)xStart) * 3u;
+                u8* __restrict dst   = s_rowStrip + ((dstBaseRow + (size_t)r) * (size_t)outW + (size_t)xStart) * 3u;
 
                 int c = 0;
                 // PAD == 4 aligns to 4-px GB8 blocks and half of 8-px R8 blocks
@@ -238,7 +244,16 @@ bool renderSystemExportTGA(Mtx view, int outW, int outH, int& shotIdx, const cha
         }
 
         // Sequential write of all tileH scanlines for this strip
-        fwrite(s_rowStrip, 1, (size_t)tileH * (size_t)outW * 3u, fp);
+        if (!fullFrameInMem2) {
+            fwrite(s_rowStrip, 1, (size_t)tileH * (size_t)outW * 3u, fp);
+        }
+    }
+
+    if (fullFrameInMem2) {
+        renderSystemSet3D(view);
+        tevFluidDrawHudText("SAVING FULL MEM2 FRAME...", 24.0f, 24.0f, 2.0f, 120, 220, 90);
+        gxVideoSwapBuffers();
+        fwrite(s_rowStrip, 1, fullImageBytes, fp);
     }
 
     // 26-byte TGA 2.0 footer so strict parsers (Qt/Gwenview QTgaHandler) recognize TGA vs CUR/ICO
