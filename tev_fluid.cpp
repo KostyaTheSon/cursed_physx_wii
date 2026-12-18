@@ -873,7 +873,7 @@ void tevFluidDraw(Mtx view) {
             }
             GX_End();
         }
-        drawHudText("TEV 3D DENSITY ATLAS 48 SLICES", 44.0f, 126.0f, 2.0f, 130, 220, 90);
+        drawHudText("TEV 3D DENSITY ATLAS 48 SLICES", 24.0f, 126.0f, 2.0f, 130, 220, 90);
         drawHudText("ORANGE: 1024 PARTICLES  B/1: MESH  2: HUD", 24.0f, 438.0f, 2.0f, 240, 200, 140);
         return;
     }
