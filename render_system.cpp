@@ -9,14 +9,15 @@
 #include <malloc.h>
 
 static bool  s_fatMounted = false;
-static u8*   s_tileDMA    = nullptr; // 640x480x4 in fast MEM1 scratchpad (32-byte aligned)
+static u8*   s_tileR8     = nullptr; // 640x480x1 eTC GX_CTF_R8 in MEM1 (300 KB)
+static u8*   s_tileGB8    = nullptr; // 640x480x2 eTC GX_CTF_GB8 in MEM1 (600 KB)
 static u8*   s_rowStrip   = nullptr; // 15360x472x3 in MEM2 (~21.7 MB)
 static char* s_ioBuf      = nullptr; // 2 MB stdio buffer in MEM2
 
 void renderSystemInit() {
     s_fatMounted = fatInitDefault();
-    u32 dmaBytes   = 640u * 480u * 4u;
-    s_tileDMA = (u8*)memalign(32, dmaBytes);
+    s_tileR8  = (u8*)memalign(32, 640u * 480u * 1u);
+    s_tileGB8 = (u8*)memalign(32, 640u * 480u * 2u);
 
     void* lo = SYS_GetArena2Lo();
     uintptr_t aligned = ((uintptr_t)lo + 31u) & ~31u;
@@ -80,7 +81,7 @@ void renderSystemSet2D(float width, float height) {
 
 bool renderSystemExportPPM(Mtx view, int outW, int outH, int& shotIdx) {
     if (!s_fatMounted) s_fatMounted = fatInitDefault();
-    if (!s_fatMounted || !s_tileDMA || !s_rowStrip) return false;
+    if (!s_fatMounted || !s_tileR8 || !s_tileGB8 || !s_rowStrip) return false;
 
     char path[64];
     snprintf(path, sizeof(path), "sd:/physx_%dx%d_%02d.ppm", outW, outH, shotIdx++);
@@ -95,7 +96,6 @@ bool renderSystemExportPPM(Mtx view, int outW, int outH, int& shotIdx) {
     constexpr int STEP_H = 480 - PAD * 2; // 472 inner pixels per tile (625 tiles total)
     int tilesX = (outW + STEP_W - 1) / STEP_W;
     int tilesY = (outH + STEP_H - 1) / STEP_H;
-    int totalTiles = tilesX * tilesY;
 
     const float nearZ = 0.1f, farZ = 100.0f;
     const float fullTop = nearZ * tanf(45.0f * 0.5f * 3.14159265f / 180.0f);
@@ -109,8 +109,8 @@ bool renderSystemExportPPM(Mtx view, int outW, int outH, int& shotIdx) {
             int xStart = tx * STEP_W;
             int tileW = (outW - xStart > STEP_W) ? STEP_W : (outW - xStart);
 
-            // Update TV progress once per strip row (avoids 2,000+ VSync stalls)
-            if (tx == 0) {
+            // Update TV progress once every 5 rows (only 5 VSync stalls across entire 16K export)
+            if (tx == 0 && (ty % 5) == 0) {
                 renderSystemSet3D(view);
                 char msg[80];
                 snprintf(msg, sizeof(msg), "RENDERING %dX%d ROW %d/%d", outW, outH, ty + 1, tilesY);
@@ -145,31 +145,40 @@ bool renderSystemExportPPM(Mtx view, int outW, int outH, int& shotIdx) {
             tevFluidDraw(view);
             tevFluidSetHud(oldHud);
 
+            // Hardware eTC copy: pass 1 extracts R8 (8x4 tiles, keep EFB), pass 2 extracts GB8 (4x4 tiles, clear EFB)
             GX_SetTexCopySrc(0, 0, 640, 480);
-            GX_SetTexCopyDst(640, 480, GX_TF_RGBA8, GX_FALSE);
-            GX_CopyTex(s_tileDMA, GX_TRUE);
+            GX_SetTexCopyDst(640, 480, GX_CTF_R8, GX_FALSE);
+            GX_CopyTex(s_tileR8, GX_FALSE);
+
+            GX_SetTexCopySrc(0, 0, 640, 480);
+            GX_SetTexCopyDst(640, 480, GX_CTF_GB8, GX_FALSE);
+            GX_CopyTex(s_tileGB8, GX_TRUE);
+
             GX_PixModeSync();
             GX_DrawDone();
-            DCInvalidateRange(s_tileDMA, 640u * 480u * 4u);
+            DCInvalidateRange(s_tileR8,  640u * 480u * 1u);
+            DCInvalidateRange(s_tileGB8, 640u * 480u * 2u);
 
-            // Unpack inner [PAD .. PAD+tileW, PAD .. PAD+tileH] from MEM1 DMA into MEM2 strip on the fly
+            // Unpack eTC R8 (8x4 blocks) + GB8 (4x4 blocks) from MEM1 into linear RGB24 in MEM2
             for (int r = 0; r < tileH; ++r) {
                 const int srcR = r + PAD;
-                const u32 rowBlockBase = ((u32)(srcR >> 2) * (640u >> 2)) << 6;
-                const u32 subRowBase   = ((u32)(srcR & 3) << 2) << 1;
-                u8* __restrict dst = s_rowStrip + ((size_t)r * (size_t)outW + (size_t)xStart) * 3u;
+                const u32 r8RowBase  = ((u32)(srcR >> 2) * (640u >> 3)) << 5; // 8x4 tiles = 32B
+                const u32 r8SubRow   = ((u32)(srcR & 3)) << 3;
+                const u32 gbRowBase  = ((u32)(srcR >> 2) * (640u >> 2)) << 5; // 4x4 tiles = 32B
+                const u32 gbSubRow   = ((u32)(srcR & 3)) << 3;
+                u8* __restrict dst   = s_rowStrip + ((size_t)r * (size_t)outW + (size_t)xStart) * 3u;
 
                 int c = 0;
-                // PAD == 4 is 4-pixel aligned; fast path 4 pixels per GX block with 32-bit MEM2 writes
+                // PAD == 4 aligns to 4-px GB8 blocks and half of 8-px R8 blocks
                 for (; c + 3 < tileW; c += 4) {
-                    const u32 blk = rowBlockBase + (((u32)(c + PAD) >> 2) << 6) + subRowBase;
-                    const u8* __restrict ar = s_tileDMA + blk;
-                    const u8* __restrict gb = ar + 32;
+                    const u32 srcC = (u32)(c + PAD);
+                    const u8* __restrict rPtr  = s_tileR8  + r8RowBase + ((srcC >> 3) << 5) + r8SubRow + (srcC & 7u);
+                    const u8* __restrict gbPtr = s_tileGB8 + gbRowBase + ((srcC >> 2) << 5) + gbSubRow;
 
-                    const u32 r0 = ar[1], g0 = gb[0], b0 = gb[1];
-                    const u32 r1 = ar[3], g1 = gb[2], b1 = gb[3];
-                    const u32 r2 = ar[5], g2 = gb[4], b2 = gb[5];
-                    const u32 r3 = ar[7], g3 = gb[6], b3 = gb[7];
+                    const u32 r0 = rPtr[0], g0 = gbPtr[0], b0 = gbPtr[1];
+                    const u32 r1 = rPtr[1], g1 = gbPtr[2], b1 = gbPtr[3];
+                    const u32 r2 = rPtr[2], g2 = gbPtr[4], b2 = gbPtr[5];
+                    const u32 r3 = rPtr[3], g3 = gbPtr[6], b3 = gbPtr[7];
 
                     u32* __restrict dst32 = (u32*)(dst + c * 3);
                     dst32[0] = (r0 << 24) | (g0 << 16) | (b0 << 8) | r1;
@@ -177,11 +186,12 @@ bool renderSystemExportPPM(Mtx view, int outW, int outH, int& shotIdx) {
                     dst32[2] = (b2 << 24) | (r3 << 16) | (g3 << 8) | b3;
                 }
                 for (; c < tileW; ++c) {
-                    const int srcC = c + PAD;
-                    const u32 off = rowBlockBase + (((u32)srcC >> 2) << 6) + subRowBase + ((u32)(srcC & 3) << 1);
-                    dst[c * 3 + 0] = s_tileDMA[off + 1];
-                    dst[c * 3 + 1] = s_tileDMA[off + 32];
-                    dst[c * 3 + 2] = s_tileDMA[off + 33];
+                    const u32 srcC = (u32)(c + PAD);
+                    const u32 rOff  = r8RowBase + ((srcC >> 3) << 5) + r8SubRow + (srcC & 7u);
+                    const u32 gbOff = gbRowBase + ((srcC >> 2) << 5) + gbSubRow + ((srcC & 3u) << 1);
+                    dst[c * 3 + 0] = s_tileR8[rOff];
+                    dst[c * 3 + 1] = s_tileGB8[gbOff + 0];
+                    dst[c * 3 + 2] = s_tileGB8[gbOff + 1];
                 }
             }
         }
