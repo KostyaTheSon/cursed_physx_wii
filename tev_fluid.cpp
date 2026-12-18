@@ -31,8 +31,8 @@ static bool s_debugParticles = false;
 static bool s_showHud = true;
 void tevFluidToggleHud() { s_showHud = !s_showHud; }
 void tevFluidToggleVisualizer() { s_debugParticles = !s_debugParticles; }
-static int s_prevMinY = 1, s_prevMaxY = 42;
-static constexpr int NX = 40, NY = 44, NZ = 40;
+static int s_prevMinY = 1, s_prevMaxY = 78;
+static constexpr int NX = 24, NY = 80, NZ = 24;
 static constexpr float minX = -1.16f, maxX = 1.16f, dx = (maxX - minX) / (NX - 1);
 static constexpr float minY = -0.72f, maxY = 1.48f, dy = (maxY - minY) / (NY - 1);
 static constexpr float minZ = -1.16f, maxZ = 1.16f, dz = (maxZ - minZ) / (NZ - 1);
@@ -611,7 +611,7 @@ void tevFluidStep(int frame) {
     }
 }
 
-static int s_gridYStart = 1, s_gridYEnd2 = 41;
+static int s_gridYStart = 1, s_gridYEnd2 = 77;
 void tevFluidUpdateTEV() {
     runAllTEVPhysicsPasses();
     int clearRows = s_prevMaxY - s_prevMinY + 1;
@@ -625,7 +625,7 @@ void tevFluidUpdateTEV() {
         const FluidParticle& p = s_parts[i];
         if (!p.active) continue;
 
-        float rad = (p.y > -0.15f) ? 0.155f : fmaxf(0.155f, p.radius * 2.3f);
+        float rad = (p.y > -0.15f) ? 0.138f : fmaxf(0.155f, p.radius * 2.3f);
         float r2 = rad * rad;
         float invR2 = 1.0f / r2;
         int ix0 = (int)((p.x - rad - minX) / dx), ix1 = (int)((p.x + rad - minX) / dx);
@@ -661,11 +661,11 @@ void tevFluidUpdateTEV() {
     s_prevMaxY = ((NY - 1) > yEnd ? yEnd + 1 : NY) - 1;
 
     // Hardware TEV bilinear 3D grid smoothing pass (144x128 6x5 slice atlas) — replaces CPU smoothG loop!
-    static constexpr int SM_COLS = 8, SM_W = 320, SM_H = 264;
+    static constexpr int SM_COLS = 10, SM_W = 240, SM_H = 192;
     static u8 s_gridAtlas[SM_W * SM_H * 4] ATTRIBUTE_ALIGN(32);
     static GXTexObj s_gridAtlasObj;
     memset(s_gridAtlas, 0, sizeof(s_gridAtlas));
-    for (int iy = s_prevMinY; iy <= s_prevMaxY && 48 > iy; ++iy) {
+    for (int iy = s_prevMinY; iy <= s_prevMaxY && 80 > iy; ++iy) {
         int ox = (iy % SM_COLS) * NX, oz = (iy / SM_COLS) * NZ;
         for (int iz = 0; NZ > iz; ++iz) {
             for (int ix = 0; NX > ix; ++ix) {
@@ -731,7 +731,7 @@ void tevFluidUpdateTEV() {
     }
     GX_DrawDone();
     DCInvalidateRange(s_gridAtlas, sizeof(s_gridAtlas));
-    for (int iy = yStart; yEnd > iy && 48 > iy; ++iy) {
+    for (int iy = yStart; yEnd > iy && 80 > iy; ++iy) {
         int ox = (iy % SM_COLS) * NX, oz = (iy / SM_COLS) * NZ;
         for (int iz = 1; NZ - 1 > iz; ++iz) {
             for (int ix = 1; NX - 1 > ix; ++ix) {
@@ -855,7 +855,7 @@ void tevFluidDraw(Mtx view) {
             }
             GX_End();
         }
-        drawHudText("TEV 3D DENSITY ATLAS 44 SLICES", 14.0f, 270.0f, 2.0f, 130, 220, 90);
+        drawHudText("TEV 3D DENSITY ATLAS 80 SLICES", 14.0f, 198.0f, 2.0f, 130, 220, 90);
         drawHudText("ORANGE: 1024 PARTICLES  B/1: MESH  A: RESET", 18.0f, 444.0f, 2.0f, 240, 200, 140);
         return;
     }
