@@ -445,20 +445,19 @@ static void runAllTEVPhysicsPasses() {
 
     queueEFBTileRGBA8(s_sphereOut);
 
-    // Single hardware sync + cache invalidation for all 5 DMA bursts
+    // Pipeline EFB copies without stalling the CPU FIFO mid-frame (second pass / VSync drains FIFO before frame N+1 readback)
     GX_PixModeSync();
-    GX_DrawDone();
-    DCInvalidateRange(s_velDampOut, sizeof(s_velDampOut));
-    DCInvalidateRange(s_gravOut, sizeof(s_gravOut));
-    DCInvalidateRange(s_posStepOut, sizeof(s_posStepOut));
-    DCInvalidateRange(s_posClampOut, sizeof(s_posClampOut));
-    DCInvalidateRange(s_sphereOut, sizeof(s_sphereOut));
 
     restoreRealWii3DState();
     s_velDampReady = s_gravReady = s_posStepReady = true;
 }
 static void applyAllTEVPhysicsReadback() {
     if (!s_posStepReady) return;
+    DCInvalidateRange(s_velDampOut, sizeof(s_velDampOut));
+    DCInvalidateRange(s_gravOut, sizeof(s_gravOut));
+    DCInvalidateRange(s_posStepOut, sizeof(s_posStepOut));
+    DCInvalidateRange(s_posClampOut, sizeof(s_posClampOut));
+    DCInvalidateRange(s_sphereOut, sizeof(s_sphereOut));
     for (int i = 0; i != TEV_MAX_PARTICLES; ++i) {
         FluidParticle& a = s_parts[i];
         if (!a.active || s_velSign[i][0] == 0) continue;
