@@ -139,8 +139,8 @@ bool renderSystemExportPPM(Mtx view, int outW, int outH, int& shotIdx) {
             tevFluidDraw(view);
             tevFluidSetHud(oldHud);
 
-            GX_SetTexCopySrc(0, 0, 640, 480);
-            GX_SetTexCopyDst(640, 480, GX_TF_RGBA8, GX_FALSE);
+            GX_SetTexCopySrc(0, 0, 640, 136);
+            GX_SetTexCopyDst(640, 136, GX_TF_RGBA8, GX_FALSE);
             GX_CopyTex(s_tileDMA, GX_TRUE);
             GX_PixModeSync();
             GX_DrawDone();
