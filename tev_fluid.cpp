@@ -28,9 +28,11 @@ static FluidParticle s_parts[TEV_MAX_PARTICLES];
 static int s_spawnCursor = 0;
 static float s_poolY = -0.695f;
 static bool s_debugParticles = false;
+static bool s_showHud = true;
+void tevFluidToggleHud() { s_showHud = !s_showHud; }
 void tevFluidToggleVisualizer() { s_debugParticles = !s_debugParticles; }
-static int s_prevMinY = 1, s_prevMaxY = 26;
-static constexpr int NX = 24, NY = 28, NZ = 24;
+static int s_prevMinY = 1, s_prevMaxY = 42;
+static constexpr int NX = 40, NY = 44, NZ = 40;
 static constexpr float minX = -1.16f, maxX = 1.16f, dx = (maxX - minX) / (NX - 1);
 static constexpr float minY = -0.72f, maxY = 1.48f, dy = (maxY - minY) / (NY - 1);
 static constexpr float minZ = -1.16f, maxZ = 1.16f, dz = (maxZ - minZ) / (NZ - 1);
@@ -112,6 +114,11 @@ static void setupGPGPU2DState() {
     Mtx uvMtx;
     guMtxScale(uvMtx, 1.0f / (f32)VEL_TILE_W, 1.0f / (f32)VEL_TILE_H, 1.0f);
     GX_LoadTexMtxImm(uvMtx, GX_TEXMTX0, GX_MTX2x4);
+    GX_ClearVtxDesc();
+    GX_SetVtxDesc(GX_VA_POS, GX_DIRECT);
+    GX_SetVtxDesc(GX_VA_NRM, GX_DIRECT);
+    GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);
+    GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_NRM, GX_NRM_XYZ, GX_F32, 0);
     GX_SetNumTexGens(1);
     GX_SetTexCoordGen(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_POS, GX_TEXMTX0);
 
@@ -604,7 +611,7 @@ void tevFluidStep(int frame) {
     }
 }
 
-static int s_gridYStart = 1, s_gridYEnd2 = 25;
+static int s_gridYStart = 1, s_gridYEnd2 = 41;
 void tevFluidUpdateTEV() {
     runAllTEVPhysicsPasses();
     int clearRows = s_prevMaxY - s_prevMinY + 1;
@@ -654,11 +661,11 @@ void tevFluidUpdateTEV() {
     s_prevMaxY = ((NY - 1) > yEnd ? yEnd + 1 : NY) - 1;
 
     // Hardware TEV bilinear 3D grid smoothing pass (144x128 6x5 slice atlas) — replaces CPU smoothG loop!
-    static constexpr int SM_COLS = 6, SM_W = 144, SM_H = 128;
+    static constexpr int SM_COLS = 8, SM_W = 320, SM_H = 264;
     static u8 s_gridAtlas[SM_W * SM_H * 4] ATTRIBUTE_ALIGN(32);
     static GXTexObj s_gridAtlasObj;
     memset(s_gridAtlas, 0, sizeof(s_gridAtlas));
-    for (int iy = s_prevMinY; iy <= s_prevMaxY && 30 > iy; ++iy) {
+    for (int iy = s_prevMinY; iy <= s_prevMaxY && 48 > iy; ++iy) {
         int ox = (iy % SM_COLS) * NX, oz = (iy / SM_COLS) * NZ;
         for (int iz = 0; NZ > iz; ++iz) {
             for (int ix = 0; NX > ix; ++ix) {
@@ -678,6 +685,11 @@ void tevFluidUpdateTEV() {
     Mtx id; guMtxIdentity(id); GX_LoadPosMtxImm(id, GX_PNMTX0);
     Mtx uvMtx; guMtxScale(uvMtx, 1.0f / (f32)SM_W, 1.0f / (f32)SM_H, 1.0f);
     GX_LoadTexMtxImm(uvMtx, GX_TEXMTX0, GX_MTX2x4);
+    GX_ClearVtxDesc();
+    GX_SetVtxDesc(GX_VA_POS, GX_DIRECT);
+    GX_SetVtxDesc(GX_VA_NRM, GX_DIRECT);
+    GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);
+    GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_NRM, GX_NRM_XYZ, GX_F32, 0);
     GX_SetNumTexGens(1);
     GX_SetTexCoordGen(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_POS, GX_TEXMTX0);
     GX_SetZMode(GX_FALSE, GX_ALWAYS, GX_FALSE);
@@ -702,7 +714,10 @@ void tevFluidUpdateTEV() {
     GX_CopyTex(s_gridAtlas, GX_FALSE);
     GX_PixModeSync();
     if (!s_debugParticles) {
-        GX_SetNumTexGens(0);
+        gxReassertSceneFormat();
+        GX_SetZMode(GX_FALSE, GX_ALWAYS, GX_FALSE);
+        GX_SetNumChans(0);
+        GX_SetNumTexGens(1);
         GX_SetTevKColor(GX_KCOLOR0, (GXColor){ 0, 0, 0, 255 });
         GX_SetTevKColorSel(GX_TEVSTAGE0, GX_TEV_KCSEL_K0);
         GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLORNULL);
@@ -716,7 +731,7 @@ void tevFluidUpdateTEV() {
     }
     GX_DrawDone();
     DCInvalidateRange(s_gridAtlas, sizeof(s_gridAtlas));
-    for (int iy = yStart; yEnd > iy && 30 > iy; ++iy) {
+    for (int iy = yStart; yEnd > iy && 48 > iy; ++iy) {
         int ox = (iy % SM_COLS) * NX, oz = (iy / SM_COLS) * NZ;
         for (int iz = 1; NZ - 1 > iz; ++iz) {
             for (int ix = 1; NX - 1 > ix; ++ix) {
@@ -747,6 +762,7 @@ void tevFluidUpdateTEV() {
 }
 
 static void drawHudText(const char* str, float x0, float y0, float sc, u8 r, u8 g, u8 b) {
+    if (!s_showHud) return;
     static const char* GLYPHS[38] = {
         "010101111101101","110101110101110","011100100100011","110101101101110","111100110100111",
         "111100110100100","011100101101011","101101111101101","111010010010111","001001001101010",
@@ -767,8 +783,15 @@ static void drawHudText(const char* str, float x0, float y0, float sc, u8 r, u8 
     GX_LoadProjectionMtx(ortho, GX_ORTHOGRAPHIC);
     Mtx id; guMtxIdentity(id); GX_LoadPosMtxImm(id, GX_PNMTX0);
     GX_SetZMode(GX_FALSE, GX_ALWAYS, GX_FALSE);
+    GX_ClearVtxDesc();
+    GX_SetVtxDesc(GX_VA_POS, GX_DIRECT);
+    GX_SetVtxDesc(GX_VA_NRM, GX_DIRECT);
+    GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);
+    GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_NRM, GX_NRM_XYZ, GX_F32, 0);
+    GX_SetZMode(GX_FALSE, GX_ALWAYS, GX_FALSE);
     GX_SetNumChans(1);
-    GX_SetChanCtrl(GX_COLOR0A0, GX_DISABLE, GX_SRC_VTX, GX_SRC_VTX, GX_LIGHTNULL, GX_DF_NONE, GX_AF_NONE);
+    GX_SetChanCtrl(GX_COLOR0A0, GX_DISABLE, GX_SRC_REG, GX_SRC_REG, GX_LIGHTNULL, GX_DF_NONE, GX_AF_NONE);
+    GX_SetChanMatColor(GX_COLOR0A0, (GXColor){ r, g, b, 255 });
     GX_SetNumTexGens(0);
     GX_SetNumTevStages(1);
     GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLOR0A0);
@@ -789,10 +812,10 @@ static void drawHudText(const char* str, float x0, float y0, float sc, u8 r, u8 
                     if (gmap[ry * 3 + rx] == '1') {
                         float px = cx + rx * sc, py = y0 + ry * sc;
                         GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
-                            GX_Position3f32(px,      py,      0.0f); GX_Normal3f32(0,0,1); GX_Color4u8(r,g,b,255);
-                            GX_Position3f32(px + sc, py,      0.0f); GX_Normal3f32(0,0,1); GX_Color4u8(r,g,b,255);
-                            GX_Position3f32(px + sc, py + sc, 0.0f); GX_Normal3f32(0,0,1); GX_Color4u8(r,g,b,255);
-                            GX_Position3f32(px,      py + sc, 0.0f); GX_Normal3f32(0,0,1); GX_Color4u8(r,g,b,255);
+                            GX_Position3f32(px,      py,      0.0f); GX_Normal3f32(0,0,1);
+                            GX_Position3f32(px + sc, py,      0.0f); GX_Normal3f32(0,0,1);
+                            GX_Position3f32(px + sc, py + sc, 0.0f); GX_Normal3f32(0,0,1);
+                            GX_Position3f32(px,      py + sc, 0.0f); GX_Normal3f32(0,0,1);
                         GX_End();
                     }
                 }
@@ -800,7 +823,9 @@ static void drawHudText(const char* str, float x0, float y0, float sc, u8 r, u8 
         }
         cx += 4.0f * sc;
     }
-    GX_SetZMode(GX_TRUE, GX_LEQUAL, GX_TRUE);
+    gxReassertSceneFormat();
+    GX_SetChanCtrl(GX_COLOR0A0, GX_ENABLE, GX_SRC_REG, GX_SRC_VTX, GX_LIGHT0, GX_DF_CLAMP, GX_AF_NONE);
+    GX_SetChanMatColor(GX_COLOR0A0, (GXColor){ 255, 255, 255, 255 });
 }
 
 void tevFluidDraw(Mtx view) {
@@ -830,7 +855,7 @@ void tevFluidDraw(Mtx view) {
             }
             GX_End();
         }
-        drawHudText("TEV 3D DENSITY ATLAS 28 SLICES", 14.0f, 134.0f, 2.0f, 130, 220, 90);
+        drawHudText("TEV 3D DENSITY ATLAS 44 SLICES", 14.0f, 270.0f, 2.0f, 130, 220, 90);
         drawHudText("ORANGE: 1024 PARTICLES  B/1: MESH  A: RESET", 18.0f, 444.0f, 2.0f, 240, 200, 140);
         return;
     }
@@ -914,8 +939,8 @@ void tevFluidDraw(Mtx view) {
     GX_ClearVtxDesc();
     GX_SetVtxDesc(GX_VA_POS, GX_DIRECT);
     GX_SetVtxDesc(GX_VA_NRM, GX_DIRECT);
-    GX_SetVtxAttrFmt(GX_VTXFMT2, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);
-    GX_SetVtxAttrFmt(GX_VTXFMT2, GX_VA_NRM, GX_NRM_XYZ, GX_F32, 0);
+    GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);
+    GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_NRM, GX_NRM_XYZ, GX_F32, 0);
     GX_SetChanCtrl(GX_COLOR0A0, GX_ENABLE, GX_SRC_REG, GX_SRC_VTX, GX_LIGHT0, GX_DF_CLAMP, GX_AF_NONE);
     GX_SetChanCtrl(GX_COLOR0A0, GX_ENABLE, GX_SRC_REG, GX_SRC_REG, GX_LIGHT0, GX_DF_CLAMP, GX_AF_NONE);
     GX_SetChanMatColor(GX_COLOR0A0, (GXColor){ 142, 54, 10, 255 });
@@ -939,7 +964,7 @@ void tevFluidDraw(Mtx view) {
     GX_SetTevColorIn(GX_TEVSTAGE2, GX_CC_ZERO, GX_CC_C0, GX_CC_KONST, GX_CC_CPREV);
     GX_SetTevColorOp(GX_TEVSTAGE2, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
 
-    GX_Begin(GX_QUADS, GX_VTXFMT2, quadCount * 4);
+    GX_Begin(GX_QUADS, GX_VTXFMT0, quadCount * 4);
     for (int q = 0; q != quadCount; ++q) {
         u32 code = s_quadList[q];
         int ix = code & 31;

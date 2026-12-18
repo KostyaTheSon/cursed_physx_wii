@@ -74,6 +74,7 @@ int main() {
         u32 pressed = WPAD_ButtonsDown(0);
         if (pressed & WPAD_BUTTON_HOME) break;
         if (pressed & (WPAD_BUTTON_B | WPAD_BUTTON_1)) tevFluidToggleVisualizer();
+        if (pressed & WPAD_BUTTON_2) tevFluidToggleHud();
         if (pressed & WPAD_BUTTON_A) {
             tevFluidReset();
             simFrame = 0;
