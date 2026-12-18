@@ -6,21 +6,23 @@
 #include <cstring>
 #include <cmath>
 #include <fat.h>
+#include <malloc.h>
 
 static bool s_fatMounted = false;
-static u8*  s_tileDMA    = nullptr; // 640x480x4 in MEM2 (32-byte aligned)
+static u8*  s_tileDMA    = nullptr; // 640x480x4 in fast MEM1 scratchpad (32-byte aligned)
 static u8*  s_rowStrip   = nullptr; // 15360x480x3 in MEM2 (~22 MB)
 
 void renderSystemInit() {
     s_fatMounted = fatInitDefault();
+    u32 dmaBytes   = 640u * 480u * 4u;
+    s_tileDMA = (u8*)memalign(32, dmaBytes);
+
     void* lo = SYS_GetArena2Lo();
     uintptr_t aligned = ((uintptr_t)lo + 31u) & ~31u;
-    u32 dmaBytes   = 640u * 480u * 4u;
     u32 stripBytes = 15360u * 480u * 3u;
-    if ((uintptr_t)SYS_GetArena2Hi() > aligned + dmaBytes + stripBytes + 1024u) {
-        s_tileDMA  = (u8*)aligned;
-        s_rowStrip = (u8*)(aligned + dmaBytes);
-        SYS_SetArena2Lo((void*)(aligned + dmaBytes + stripBytes));
+    if ((uintptr_t)SYS_GetArena2Hi() > aligned + stripBytes + 1024u) {
+        s_rowStrip = (u8*)aligned;
+        SYS_SetArena2Lo((void*)(aligned + stripBytes));
     }
 }
 
@@ -144,13 +146,33 @@ bool renderSystemExportPPM(Mtx view, int outW, int outH, int& shotIdx) {
             GX_DrawDone();
             DCInvalidateRange(s_tileDMA, 640u * 480u * 4u);
 
-            // Unpack inner [PAD .. PAD+tileW, PAD .. PAD+tileH] into MEM2 strip — 100% seam-free!
+            // Unpack inner [PAD .. PAD+tileW, PAD .. PAD+tileH] from MEM1 DMA into MEM2 strip on the fly
             for (int r = 0; r < tileH; ++r) {
-                int srcR = r + PAD;
-                u8* dst = s_rowStrip + ((size_t)r * (size_t)outW + (size_t)xStart) * 3u;
-                for (int c = 0; c < tileW; ++c) {
-                    int srcC = c + PAD;
-                    u32 off = (((srcR >> 2) * (640 >> 2) + (srcC >> 2)) << 6) + (((srcR & 3) << 2) + (srcC & 3)) * 2;
+                const int srcR = r + PAD;
+                const u32 rowBlockBase = ((u32)(srcR >> 2) * (640u >> 2)) << 6;
+                const u32 subRowBase   = ((u32)(srcR & 3) << 2) << 1;
+                u8* __restrict dst = s_rowStrip + ((size_t)r * (size_t)outW + (size_t)xStart) * 3u;
+
+                int c = 0;
+                // PAD == 4 is 4-pixel aligned; fast path 4 pixels per GX block with 32-bit MEM2 writes
+                for (; c + 3 < tileW; c += 4) {
+                    const u32 blk = rowBlockBase + (((u32)(c + PAD) >> 2) << 6) + subRowBase;
+                    const u8* __restrict ar = s_tileDMA + blk;
+                    const u8* __restrict gb = ar + 32;
+
+                    const u32 r0 = ar[1], g0 = gb[0], b0 = gb[1];
+                    const u32 r1 = ar[3], g1 = gb[2], b1 = gb[3];
+                    const u32 r2 = ar[5], g2 = gb[4], b2 = gb[5];
+                    const u32 r3 = ar[7], g3 = gb[6], b3 = gb[7];
+
+                    u32* __restrict dst32 = (u32*)(dst + c * 3);
+                    dst32[0] = (r0 << 24) | (g0 << 16) | (b0 << 8) | r1;
+                    dst32[1] = (g1 << 24) | (b1 << 16) | (r2 << 8) | g2;
+                    dst32[2] = (b2 << 24) | (r3 << 16) | (g3 << 8) | b3;
+                }
+                for (; c < tileW; ++c) {
+                    const int srcC = c + PAD;
+                    const u32 off = rowBlockBase + (((u32)srcC >> 2) << 6) + subRowBase + ((u32)(srcC & 3) << 1);
                     dst[c * 3 + 0] = s_tileDMA[off + 1];
                     dst[c * 3 + 1] = s_tileDMA[off + 32];
                     dst[c * 3 + 2] = s_tileDMA[off + 33];
