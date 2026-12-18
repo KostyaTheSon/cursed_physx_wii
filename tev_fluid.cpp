@@ -220,6 +220,13 @@ static void runAllTEVPhysicsPasses() {
 
     GX_InvalidateTexAll();
     setupGPGPU2DState();
+    GX_SetDither(GX_FALSE);
+    static u8 s_neutralVFilter[7] = { 0, 0, 21, 22, 21, 0, 0 };
+    static u8 s_neutralSample[12][2] = {
+        {6,6},{6,6},{6,6},{6,6},{6,6},{6,6},
+        {6,6},{6,6},{6,6},{6,6},{6,6},{6,6}
+    };
+    GX_SetCopyFilter(GX_FALSE, s_neutralSample, GX_FALSE, s_neutralVFilter);
 
     // Pass 1: Velocity Damping -> DMA to s_velDampOut
     GX_InitTexObj(&s_velDragTexObj, s_velDampTex, VEL_TILE_W, VEL_TILE_H, GX_TF_RGBA8, GX_CLAMP, GX_CLAMP, GX_FALSE);
@@ -279,6 +286,8 @@ static void runAllTEVPhysicsPasses() {
     GX_SetTevColorOp(GX_TEVSTAGE2, GX_TEV_SUB, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
     drawGPGPUQuad();
     queueEFBTileRGBA8(s_posStepOut);
+    GX_PixModeSync();
+    GX_InvalidateTexAll();
 
     // Pass 4 (Piece 1): Hardware TEV Basin Wall & Floor Clamping (R=X, G=Y, B=Z)
     GX_InitTexObj(&s_posClampTexObj, s_posStepOut, VEL_TILE_W, VEL_TILE_H, GX_TF_RGBA8, GX_CLAMP, GX_CLAMP, GX_FALSE);
@@ -354,7 +363,7 @@ static void runAllTEVPhysicsPasses() {
     drawGPGPUQuad();
     queueEFBTileRGBA8(s_posClampOut);
 
-    // Pass 5 (Piece 3A): 10-Stage TEV Euclidean Squared-Distance Sphere Deflector
+    // Pass 5 (Piece 3A): 13-Stage TEV Euclidean Squared-Distance Sphere Deflector
     // Outputs hit flags in Red channel (s_sphereOut[off+1]): 0x80 = Sphere 1, 0x40 = Sphere 2
     // Sphere 1: (-0.17, 1.38, 0.0) -> POS8 (104, 236, 124)
     // Sphere 2: (+0.17, 1.38, 0.0) -> POS8 (144, 236, 124)
@@ -362,7 +371,6 @@ static void runAllTEVPhysicsPasses() {
     GX_InitTexObj(&s_sphereTexObj, s_posStepOut, VEL_TILE_W, VEL_TILE_H, GX_TF_RGBA8, GX_CLAMP, GX_CLAMP, GX_FALSE);
     GX_InitTexObjLOD(&s_sphereTexObj, GX_NEAR, GX_NEAR, 0.0f, 0.0f, 0.0f, GX_FALSE, GX_FALSE, GX_ANISO_1);
     GX_LoadTexObj(&s_sphereTexObj, GX_TEXMAP0);
-    GX_SetNumTevStages(10);
     GX_SetTevKColor(GX_KCOLOR0, (GXColor){ 104, 236, 124, 255 }); // Sphere 1 center
     GX_SetTevKColor(GX_KCOLOR1, (GXColor){ 144, 236, 124, 255 }); // Sphere 2 center
     GX_SetTevKColor(GX_KCOLOR2, (GXColor){ 37,  128, 64,  255 }); // R=thresh(37), G=hit1(128), B=hit2(64)
