@@ -96,10 +96,10 @@ static inline u8 packPosDelta8(float dUnits, float scale) {
 static void drawGPGPUQuad() {
     // Uses the exact same GX_VTXFMT0 (POS_XYZ, NRM_XYZ, CLR_RGBA) as scene_models.cpp—ZERO CP/T&L format switching!
     GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
-        GX_Position3f32(0.0f, 0.0f, 0.0f);                      GX_Normal3f32(0.0f, 0.0f, 1.0f); GX_Color4u8(255, 255, 255, 255);
-        GX_Position3f32((f32)VEL_TILE_W, 0.0f, 0.0f);           GX_Normal3f32(0.0f, 0.0f, 1.0f); GX_Color4u8(255, 255, 255, 255);
-        GX_Position3f32((f32)VEL_TILE_W, (f32)VEL_TILE_H, 0.0f); GX_Normal3f32(0.0f, 0.0f, 1.0f); GX_Color4u8(255, 255, 255, 255);
-        GX_Position3f32(0.0f, (f32)VEL_TILE_H, 0.0f);           GX_Normal3f32(0.0f, 0.0f, 1.0f); GX_Color4u8(255, 255, 255, 255);
+        GX_Position3f32(0.0f, 0.0f, 0.0f);                      GX_Normal3f32(0.0f, 0.0f, 1.0f);
+        GX_Position3f32((f32)VEL_TILE_W, 0.0f, 0.0f);           GX_Normal3f32(0.0f, 0.0f, 1.0f);
+        GX_Position3f32((f32)VEL_TILE_W, (f32)VEL_TILE_H, 0.0f); GX_Normal3f32(0.0f, 0.0f, 1.0f);
+        GX_Position3f32(0.0f, (f32)VEL_TILE_H, 0.0f);           GX_Normal3f32(0.0f, 0.0f, 1.0f);
     GX_End();
 }
 
@@ -834,6 +834,13 @@ void tevFluidDraw(Mtx view) {
         int activeCount = 0;
         for (int i = 0; i != TEV_MAX_PARTICLES; ++i) if (s_parts[i].active) activeCount++;
         if (activeCount > 0) {
+            GX_ClearVtxDesc();
+            GX_SetVtxDesc(GX_VA_POS, GX_DIRECT);
+            GX_SetVtxDesc(GX_VA_NRM, GX_DIRECT);
+            GX_SetVtxDesc(GX_VA_CLR0, GX_DIRECT);
+            GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);
+            GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_NRM, GX_NRM_XYZ, GX_F32, 0);
+            GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_CLR0, GX_CLR_RGBA, GX_RGBA8, 0);
             GX_SetLineWidth(18, GX_TO_ZERO);
             GX_SetNumChans(1);
             GX_SetChanCtrl(GX_COLOR0A0, GX_DISABLE, GX_SRC_REG, GX_SRC_REG, GX_LIGHTNULL, GX_DF_NONE, GX_AF_NONE);
