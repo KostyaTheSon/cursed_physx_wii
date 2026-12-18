@@ -188,23 +188,24 @@ bool renderSystemExportPPM(Mtx view, int outW, int outH, int& shotIdx) {
                     const u8* __restrict rPtr  = s_tileR8  + r8RowBase + ((srcC >> 3) << 5) + r8SubRow + (srcC & 7u);
                     const u8* __restrict gbPtr = s_tileGB8 + gbRowBase + ((srcC >> 2) << 5) + gbSubRow;
 
-                    const u32 r0 = rPtr[0], g0 = gbPtr[0], b0 = gbPtr[1];
-                    const u32 r1 = rPtr[1], g1 = gbPtr[2], b1 = gbPtr[3];
-                    const u32 r2 = rPtr[2], g2 = gbPtr[4], b2 = gbPtr[5];
-                    const u32 r3 = rPtr[3], g3 = gbPtr[6], b3 = gbPtr[7];
+                    // GX_CTF_GB8 stores [B, G] in memory; TGA expects [B, G, R]
+                    const u32 r0 = rPtr[0], b0 = gbPtr[0], g0 = gbPtr[1];
+                    const u32 r1 = rPtr[1], b1 = gbPtr[2], g1 = gbPtr[3];
+                    const u32 r2 = rPtr[2], b2 = gbPtr[4], g2 = gbPtr[5];
+                    const u32 r3 = rPtr[3], b3 = gbPtr[6], g3 = gbPtr[7];
 
                     u32* __restrict dst32 = (u32*)(dst + c * 3);
-                    dst32[0] = (r0 << 24) | (g0 << 16) | (b0 << 8) | r1;
-                    dst32[1] = (g1 << 24) | (b1 << 16) | (r2 << 8) | g2;
-                    dst32[2] = (b2 << 24) | (r3 << 16) | (g3 << 8) | b3;
+                    dst32[0] = (b0 << 24) | (g0 << 16) | (r0 << 8) | b1;
+                    dst32[1] = (g1 << 24) | (r1 << 16) | (b2 << 8) | g2;
+                    dst32[2] = (r2 << 24) | (b3 << 16) | (g3 << 8) | r3;
                 }
                 for (; c < tileW; ++c) {
                     const u32 srcC = (u32)(c + PAD);
                     const u32 rOff  = r8RowBase + ((srcC >> 3) << 5) + r8SubRow + (srcC & 7u);
                     const u32 gbOff = gbRowBase + ((srcC >> 2) << 5) + gbSubRow + ((srcC & 3u) << 1);
-                    dst[c * 3 + 0] = s_tileR8[rOff];
-                    dst[c * 3 + 1] = s_tileGB8[gbOff + 0];
-                    dst[c * 3 + 2] = s_tileGB8[gbOff + 1];
+                    dst[c * 3 + 0] = s_tileGB8[gbOff + 0]; // B
+                    dst[c * 3 + 1] = s_tileGB8[gbOff + 1]; // G
+                    dst[c * 3 + 2] = s_tileR8[rOff];       // R
                 }
             }
         }
