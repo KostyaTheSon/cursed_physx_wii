@@ -797,6 +797,17 @@ static void drawHudText(const char* str, float x0, float y0, float sc, u8 r, u8 
     GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLOR0A0);
     GX_SetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
 
+    int len = 0;
+    for (const char* p = str; *p; ++p) len++;
+    float bgW = len * 4.0f * sc + 8.0f, bgH = 5.0f * sc + 6.0f;
+    GX_SetChanMatColor(GX_COLOR0A0, (GXColor){ 10, 10, 10, 255 });
+    GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
+        GX_Position3f32(x0 - 4.0f,       y0 - 3.0f,       0.0f); GX_Normal3f32(0,0,1);
+        GX_Position3f32(x0 - 4.0f + bgW, y0 - 3.0f,       0.0f); GX_Normal3f32(0,0,1);
+        GX_Position3f32(x0 - 4.0f + bgW, y0 - 3.0f + bgH, 0.0f); GX_Normal3f32(0,0,1);
+        GX_Position3f32(x0 - 4.0f,       y0 - 3.0f + bgH, 0.0f); GX_Normal3f32(0,0,1);
+    GX_End();
+    GX_SetChanMatColor(GX_COLOR0A0, (GXColor){ r, g, b, 255 });
     float cx = x0;
     for (const char* p = str; *p; ++p) {
         char c = *p;
@@ -863,7 +874,7 @@ void tevFluidDraw(Mtx view) {
             GX_End();
         }
         drawHudText("TEV 3D DENSITY ATLAS 48 SLICES", 44.0f, 126.0f, 2.0f, 130, 220, 90);
-        drawHudText("ORANGE: 1024 PARTICLES  B/1: MESH  A: RESET", 44.0f, 434.0f, 2.0f, 240, 200, 140);
+        drawHudText("ORANGE: 1024 PARTICLES  B/1: MESH  A: RESET", 24.0f, 438.0f, 2.0f, 240, 200, 140);
         return;
     }
     int yStart = s_gridYStart;
@@ -999,5 +1010,5 @@ void tevFluidDraw(Mtx view) {
     GX_SetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
     GX_SetChanCtrl(GX_COLOR0A0, GX_ENABLE, GX_SRC_REG, GX_SRC_VTX, GX_LIGHT0, GX_DF_CLAMP, GX_AF_NONE);
     GX_SetChanMatColor(GX_COLOR0A0, (GXColor){ 255, 255, 255, 255 });
-    drawHudText("TEV SURFACE NETS  B/1: XRAY  DPAD: CAM", 44.0f, 434.0f, 2.0f, 160, 160, 160);
+    drawHudText("TEV SURFACE NETS  B/1: XRAY  DPAD: CAM", 24.0f, 438.0f, 2.0f, 160, 160, 160);
 }
