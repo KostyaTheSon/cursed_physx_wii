@@ -707,6 +707,7 @@ void tevFluidUpdateTEV() {
     static constexpr int SM_COLS = 10, SM_W = 240, SM_H = 120;
     static u8 s_gridAtlas[SM_W * SM_H * 4] ATTRIBUTE_ALIGN(32);
     static GXTexObj s_gridAtlasObj;
+    memset(&grid[1][0][0], 0, NZ * NX * sizeof(float));
     memset(s_gridAtlas, 0, sizeof(s_gridAtlas));
     for (int iy = s_prevMinY; iy <= s_prevMaxY && 50 > iy; ++iy) {
         int ox = (iy % SM_COLS) * NX, oz = (iy / SM_COLS) * NZ;
@@ -920,15 +921,8 @@ void tevFluidDraw(Mtx view) {
         tevFluidDrawHudText("ORANGE: 1024 PARTICLES  B: MESH  1: TGA  2: HUD", 24.0f, 438.0f, 2.0f, 240, 200, 140);
         return;
     }
-    // Draw solid under-surface liquid fill directly beneath the Surface Nets top skin
-    if (s_poolY > -0.68f) {
-        sceneDrawPoolSurface(view, s_poolY - 0.085f);
-    }
-
-    int yStart = s_gridYStart;
+    int yStart = 1;
     int yEnd2  = s_gridYEnd2;
-    int subStart = (int)((s_poolY - minY) / dy) - 1;
-    if (subStart > yStart) yStart = subStart;
     constexpr float ISO = 0.20f;
     constexpr int CE[12][2] = {{0,1},{2,3},{4,5},{6,7},{0,2},{1,3},{4,6},{5,7},{0,4},{1,5},{2,6},{3,7}};
 
@@ -988,7 +982,7 @@ void tevFluidDraw(Mtx view) {
     for (int iy = yStart2; iy < yEnd2; ++iy) {
         for (int iz = 2; iz != NZ - 2; ++iz) {
             for (int ix = 2; ix != NX - 2; ++ix) {
-                if (iy <= subStart + 2 && (ix == 2 || ix == NX - 3 || iz == 2 || iz == NZ - 3)) continue;
+                if (iy <= yStart + 2 && (ix == 2 || ix == NX - 3 || iz == 2 || iz == NZ - 3)) continue;
                 bool p0 = grid[iy][iz][ix] >= ISO;
                 u32 base = (u32)(ix | (iy * 32) | (iz * 4096));
                 if (p0 != (grid[iy][iz][ix+1] >= ISO) && vIdx[iy][iz][ix] && vIdx[iy-1][iz][ix] && vIdx[iy-1][iz-1][ix] && vIdx[iy][iz-1][ix]) {
