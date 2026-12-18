@@ -14,12 +14,12 @@ static u8*  s_rowStrip   = nullptr; // 15360x480x3 in MEM2 (~22 MB)
 
 void renderSystemInit() {
     s_fatMounted = fatInitDefault();
-    u32 dmaBytes   = 640u * 480u * 4u;
+    u32 dmaBytes   = 640u * 136u * 4u;
     s_tileDMA = (u8*)memalign(32, dmaBytes);
 
     void* lo = SYS_GetArena2Lo();
     uintptr_t aligned = ((uintptr_t)lo + 31u) & ~31u;
-    u32 stripBytes = 15360u * 480u * 3u;
+    u32 stripBytes = 15360u * 128u * 3u;
     if ((uintptr_t)SYS_GetArena2Hi() > aligned + stripBytes + 1024u) {
         s_rowStrip = (u8*)aligned;
         SYS_SetArena2Lo((void*)(aligned + stripBytes));
@@ -88,7 +88,7 @@ bool renderSystemExportPPM(Mtx view, int outW, int outH, int& shotIdx) {
 
     constexpr int PAD = 4;
     constexpr int STEP_W = 640 - PAD * 2; // 632 inner pixels per tile
-    constexpr int STEP_H = 480 - PAD * 2; // 472 inner pixels per tile
+    constexpr int STEP_H = 128; // 472 inner pixels per tile
     int tilesX = (outW + STEP_W - 1) / STEP_W;
     int tilesY = (outH + STEP_H - 1) / STEP_H;
     int totalTiles = tilesX * tilesY;
@@ -144,7 +144,7 @@ bool renderSystemExportPPM(Mtx view, int outW, int outH, int& shotIdx) {
             GX_CopyTex(s_tileDMA, GX_TRUE);
             GX_PixModeSync();
             GX_DrawDone();
-            DCInvalidateRange(s_tileDMA, 640u * 480u * 4u);
+            DCInvalidateRange(s_tileDMA, 640u * 136u * 4u);
 
             // Unpack inner [PAD .. PAD+tileW, PAD .. PAD+tileH] from MEM1 DMA into MEM2 strip on the fly
             for (int r = 0; r < tileH; ++r) {
