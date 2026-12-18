@@ -7,6 +7,8 @@
 #include <cmath>
 #include <fat.h>
 #include <malloc.h>
+#include <sys/stat.h>
+#include <ogc/usb.h>
 
 static bool  s_fatMounted = false;
 static u8*   s_tileR8     = nullptr; // 640x480x1 eTC GX_CTF_R8 in MEM1 (300 KB)
@@ -28,6 +30,34 @@ void renderSystemInit() {
         s_ioBuf    = (char*)(aligned + stripBytes);
         SYS_SetArena2Lo((void*)(aligned + stripBytes + ioBytes));
     }
+}
+
+
+int renderSystemScanStorages(StorageDevice* outDevs, int maxDevs) {
+    if (!s_fatMounted) s_fatMounted = fatInitDefault();
+    int count = 0;
+    struct stat st;
+    if (count < maxDevs && stat("sd:/", &st) == 0) {
+        snprintf(outDevs[count].root, sizeof(outDevs[count].root), "sd:/");
+        snprintf(outDevs[count].label, sizeof(outDevs[count].label), "SD CARD");
+        count++;
+    }
+    if (count < maxDevs && stat("usb:/", &st) == 0) {
+        usb_device_entry entries[8];
+        u8 usbCount = 0;
+        if (USB_GetDeviceList(entries, 8, 0x08, &usbCount) >= 0 && usbCount > 0) {
+            for (u8 i = 0; i < usbCount && count < maxDevs; ++i) {
+                snprintf(outDevs[count].root, sizeof(outDevs[count].root), "usb:/");
+                snprintf(outDevs[count].label, sizeof(outDevs[count].label), "USB MSC %04X:%04X", entries[i].vid, entries[i].pid);
+                count++;
+            }
+        } else {
+            snprintf(outDevs[count].root, sizeof(outDevs[count].root), "usb:/");
+            snprintf(outDevs[count].label, sizeof(outDevs[count].label), "USB MSC");
+            count++;
+        }
+    }
+    return count;
 }
 
 void renderSystemSet3D(Mtx view) {
@@ -79,18 +109,15 @@ void renderSystemSet2D(float width, float height) {
     GX_SetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
 }
 
-bool renderSystemExportPPM(Mtx view, int outW, int outH, int& shotIdx) {
+bool renderSystemExportTGA(Mtx view, int outW, int outH, int& shotIdx, const char* rootPrefix) {
     if (!s_fatMounted) s_fatMounted = fatInitDefault();
     if (!s_fatMounted || !s_tileR8 || !s_tileGB8 || !s_rowStrip) return false;
 
     char path[64];
     int idx = shotIdx++;
-    snprintf(path, sizeof(path), "usb:/physx_%dx%d_%02d.tga", outW, outH, idx);
+    const char* prefix = (rootPrefix && rootPrefix[0]) ? rootPrefix : "sd:/";
+    snprintf(path, sizeof(path), "%sphysx_%dx%d_%02d.tga", prefix, outW, outH, idx);
     FILE* fp = fopen(path, "wb");
-    if (!fp) {
-        snprintf(path, sizeof(path), "sd:/physx_%dx%d_%02d.tga", outW, outH, idx);
-        fp = fopen(path, "wb");
-    }
     if (!fp) return false;
     if (s_ioBuf) setvbuf(fp, s_ioBuf, _IOFBF, 2u * 1024u * 1024u);
 

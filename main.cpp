@@ -57,7 +57,9 @@ int main() {
     float camYaw    = -0.72f;
     float camHeight = 2.35f;
     float camDist   = 3.25f;
-    bool renderMenu = false;
+    bool renderMenu = false, storageMenu = false;
+    StorageDevice storages[8];
+    int storageCount = 0, storageSel = 0;
     int ppmW = 3840, ppmH = 2160;
 
     while (true) {
@@ -69,23 +71,50 @@ int main() {
         if (pressed & WPAD_BUTTON_B) tevFluidToggleVisualizer();
         if (pressed & WPAD_BUTTON_2) tevFluidToggleHud();
         if (pressed & WPAD_BUTTON_1) {
-            renderMenu = !renderMenu;
-            AESND_Pause(renderMenu);
-            if (!renderMenu) {
-                s_audioStartTick = gettime() - millisecs_to_ticks(((u64)simFrame * 1000ULL) / 60ULL);
+            if (storageMenu) {
+                storageMenu = false;
+            } else {
+                renderMenu = !renderMenu;
+                if (renderMenu) {
+                    storageCount = renderSystemScanStorages(storages, 8);
+                    if (storageSel >= storageCount) storageSel = 0;
+                }
+                AESND_Pause(renderMenu);
+                if (!renderMenu) {
+                    s_audioStartTick = gettime() - millisecs_to_ticks(((u64)simFrame * 1000ULL) / 60ULL);
+                }
             }
         }
 
         if (renderMenu) {
-            if (pressed & WPAD_BUTTON_LEFT)  { ppmW -= 640; if (ppmW < 640) ppmW = 640; }
-            if (pressed & WPAD_BUTTON_RIGHT) { ppmW += 640; if (ppmW > 15360) ppmW = 15360; }
-            if (pressed & WPAD_BUTTON_DOWN)  { ppmH -= 480; if (ppmH < 480) ppmH = 480; }
-            if (pressed & WPAD_BUTTON_UP)    { ppmH += 480; if (ppmH > 11520) ppmH = 11520; }
-            if (pressed & WPAD_BUTTON_A) {
-                renderSystemExportPPM(view, ppmW, ppmH, shotIdx);
-                renderMenu = false;
-                AESND_Pause(false);
-                s_audioStartTick = gettime() - millisecs_to_ticks(((u64)simFrame * 1000ULL) / 60ULL);
+            if (storageMenu) {
+                if (pressed & (WPAD_BUTTON_LEFT | WPAD_BUTTON_UP)) storageSel = (storageSel + storageCount - 1) % storageCount;
+                if (pressed & (WPAD_BUTTON_RIGHT | WPAD_BUTTON_DOWN)) storageSel = (storageSel + 1) % storageCount;
+                if (pressed & WPAD_BUTTON_A) {
+                    renderSystemExportTGA(view, ppmW, ppmH, shotIdx, storages[storageSel].root);
+                    storageMenu = false;
+                    renderMenu = false;
+                    AESND_Pause(false);
+                    s_audioStartTick = gettime() - millisecs_to_ticks(((u64)simFrame * 1000ULL) / 60ULL);
+                }
+            } else {
+                if (pressed & WPAD_BUTTON_LEFT)  { ppmW -= 640; if (ppmW < 640) ppmW = 640; }
+                if (pressed & WPAD_BUTTON_RIGHT) { ppmW += 640; if (ppmW > 15360) ppmW = 15360; }
+                if (pressed & WPAD_BUTTON_DOWN)  { ppmH -= 480; if (ppmH < 480) ppmH = 480; }
+                if (pressed & WPAD_BUTTON_UP)    { ppmH += 480; if (ppmH > 11520) ppmH = 11520; }
+                if (pressed & WPAD_BUTTON_A) {
+                    storageCount = renderSystemScanStorages(storages, 8);
+                    if (storageSel >= storageCount) storageSel = 0;
+                    if (storageCount >= 2) {
+                        storageMenu = true;
+                    } else {
+                        const char* root = (storageCount == 1) ? storages[0].root : "sd:/";
+                        renderSystemExportTGA(view, ppmW, ppmH, shotIdx, root);
+                        renderMenu = false;
+                        AESND_Pause(false);
+                        s_audioStartTick = gettime() - millisecs_to_ticks(((u64)simFrame * 1000ULL) / 60ULL);
+                    }
+                }
             }
         } else {
             if (pressed & WPAD_BUTTON_A) {
@@ -131,7 +160,12 @@ int main() {
         if (renderMenu) {
             tevFluidSetHud(prevHud);
             char rmsg[80];
-            snprintf(rmsg, sizeof(rmsg), "PPM RENDER: %dX%d  DPAD: RES  A: SAVE  1: BACK", ppmW, ppmH);
+            if (storageMenu && storageCount >= 2) {
+                snprintf(rmsg, sizeof(rmsg), "FOUND %d STORAGES! <%s> L/R: PICK A: SAVE 1: BACK", storageCount, storages[storageSel].label);
+            } else {
+                const char* devName = (storageCount > 0) ? storages[storageSel].label : "NO STORAGE";
+                snprintf(rmsg, sizeof(rmsg), "TGA RENDER: %dX%d [%s] DPAD: RES A: SAVE 1: BACK", ppmW, ppmH, devName);
+            }
             tevFluidDrawHudText(rmsg, 24.0f, 24.0f, 2.0f, 120, 220, 90);
         }
 
