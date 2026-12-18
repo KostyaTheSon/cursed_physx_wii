@@ -241,6 +241,12 @@ bool renderSystemExportTGA(Mtx view, int outW, int outH, int& shotIdx, const cha
         fwrite(s_rowStrip, 1, (size_t)tileH * (size_t)outW * 3u, fp);
     }
 
+    // 26-byte TGA 2.0 footer so strict parsers (Qt/Gwenview QTgaHandler) recognize TGA vs CUR/ICO
+    static const u8 tgaFooter[26] = {
+        0,0,0,0, 0,0,0,0,
+        'T','R','U','E','V','I','S','I','O','N','-','X','F','I','L','E','.',0
+    };
+    fwrite(tgaFooter, 1, sizeof(tgaFooter), fp);
     fclose(fp);
     renderSystemSet3D(view);
     return true;
