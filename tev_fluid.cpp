@@ -667,7 +667,7 @@ void tevFluidUpdateTEV() {
     }
     for (int i = 0; i != TEV_MAX_PARTICLES; ++i) {
         const FluidParticle& p = s_parts[i];
-        if (!p.active || p.y < s_poolY - 0.08f) continue;
+        if (!p.active) continue;
 
         float rad = (p.y > -0.15f) ? 0.138f : fmaxf(0.155f, p.radius * 2.3f);
         float r2 = rad * rad;
@@ -983,7 +983,6 @@ void tevFluidDraw(Mtx view) {
     for (int iy = yStart2; iy < yEnd2; ++iy) {
         for (int iz = 2; iz != NZ - 2; ++iz) {
             for (int ix = 2; ix != NX - 2; ++ix) {
-                if (iy <= yStart + 2 && (ix == 2 || ix == NX - 3 || iz == 2 || iz == NZ - 3)) continue;
                 bool p0 = grid[iy][iz][ix] >= ISO;
                 u32 base = (u32)(ix | (iy * 32) | (iz * 4096));
                 if (p0 != (grid[iy][iz][ix+1] >= ISO) && vIdx[iy][iz][ix] && vIdx[iy-1][iz][ix] && vIdx[iy-1][iz-1][ix] && vIdx[iy][iz-1][ix]) {
