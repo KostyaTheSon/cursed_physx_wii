@@ -139,7 +139,7 @@ bool renderSystemExportTGA(Mtx view, int outW, int outH, int& shotIdx, const cha
 
     const float nearZ = 0.1f, farZ = 100.0f;
     const float fullTop = nearZ * tanf(45.0f * 0.5f * 3.14159265f / 180.0f);
-    const float fullRight = fullTop * gxVideoGetAspect();
+    const float fullRight = fullTop * ((float)outW / (float)outH);
 
     for (int ty = 0; ty < tilesY; ++ty) {
         int yStart = ty * STEP_H;
