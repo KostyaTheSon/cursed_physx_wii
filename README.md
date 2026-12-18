@@ -1,42 +1,40 @@
-# Cursed Ass PhysX Demo (Wii) — Fluid Physics on TEV 🍑💦
+# Cursed Ass PhysX Demo (Wii)
 
-A 100% serious, scientifically rigorous port of the infamous 2014 Nvidia NextGen PhysX demo to a **2006 Nintendo Wii**, featuring... an ass shitting on a basin, and **1,024 fluid particles screaming for mercy inside ATI Hollywood's fixed-function Texture Environment (TEV) unit** at a locked **60 FPS** on real hardware.
+So... what did we get something for the TEV? And of course, the infamous 2014 NVIDIA NextGen PhysX Demo! It includes a... you already know in the `meta.xml`.
 
-Zero programmable shaders. Zero compute units. Just pure, unadulterated TEV abuse.
+All the fluid physics and 3D density smoothing run on ATI Hollywood's fixed-function **TEV (Texture Environment)** combiners at a locked **60 FPS** on real 2006 Nintendo Wii hardware—no programmable shaders, no compute units, just pure TEV abuse.
 
-## How We Gaslit a 2006 Fixed-Function GPU Into Doing Fluid Physics
+## How It Works
 
-Instead of letting TEV draw Mario Kart textures like Nintendo intended, we packed **1,024 active particles** into a `64×16` `RGBA8` tile and forced Hollywood through a **5-pass hardware TEV GPGPU torture chamber** every single frame:
+All 1,024 particles are packed into a `64x16` `RGBA8` tile and run through 5 hardware TEV passes every frame:
 
-1. **Pass 1 — 3D Exponential Drag**: Multiplies quantized `(vx, vy, vz)` channels by drag constants in TEV color stages so droplets don't achieve low-Earth orbit.
-2. **Pass 2 — Gravity & Terminal Velocity**: Subtracts downward acceleration and clamps `vy` with `GX_TEV_COMP_R8_GT`.
-3. **Pass 3 — 3D Euler Position Integration**: Adds quantized `v * dt` velocity deltas straight into particle positions.
-4. **Pass 4 — Basin Wall & Floor Clamping**: Swaps color channels (`GX_TEV_SWAP1` / `GX_TEV_SWAP2`) and runs `R8_GT` bounds checks so the box actually holds liquid, stamping floor-hit flags into alpha.
-5. **Pass 5 — 11-Stage Dual-Sphere SDF Collision**: Evaluates `(dx² + dy² + dz²) * 4` across 11 chained TEV stages to detect when droplets smack into the cheeks.
+1. **Drag** — multiplies `(vx, vy, vz)` by damping constants so droplets don't fly off into space.
+2. **Gravity** — pulls `vy` down and clamps terminal velocity using `GX_TEV_COMP_R8_GT`.
+3. **Position Integration** — steps `(x, y, z)` forward with quantized `v * dt` deltas.
+4. **Basin Bounds** — swaps channels (`GX_TEV_SWAP1` / `SWAP2`) to keep particles inside the walls and floor.
+5. **Sphere Collision** — checks squared distance `(dx² + dy² + dz²) * 4` against both spheres across 11 chained TEV stages.
 
-### Other Questionable Engineering Decisions
-* **48-Slice TEV Density Atlas (`240×120` `RGBA8`)**: Packs a `24 × 48 × 24` voxel grid into a `10×5` slice atlas and runs a hardware bilinear (`GX_LINEAR`) TEV smoothing pass.
-* **Surface Nets & 3-Stage Subsurface Specular Shader**: Extracts an isosurface mesh with aggressive underwater/wall-face culling so physical Wii silicon stays locked at **60 FPS** even when the box is full.
-* **State-Isolated `render_system` + 16K Tiled `.ppm` Renderer**: Uses MEM2 (`SYS_AllocArena2MemLo`) strip buffers and 4-pixel EFB guard-band overlap (`guFrustum`) to render completely seamless screenshots up to **16K (`15360×11520`)** straight to your SD card (`sd:/physx_<W>x<H>_<N>.ppm`). Yes, 16K on a 480p console.
-* **Synced 48 kHz AESND Audio**: Uncompressed pouring SFX locked 1:1 to `simFrame` (and pauses politely while you render 16K screenshots).
+From there, the particles get binned into a `24x48x24` grid packed into a `240x120` (`10x5`) TEV atlas, smoothed in hardware with bilinear filtering (`GX_LINEAR`), and meshed with Surface Nets + a 3-stage specular TEV shader.
+
+There's also a MEM2-backed tiled `.ppm` renderer (`SYS_AllocArena2MemLo`) that splits the camera frustum into `640x480` tiles with a 4px guard-band overlap so you can export seamless screenshots up to **16K (`15360x11520`)** straight to your SD card.
 
 ## Wiimote Controls
 
-| Button | What It Does |
-| :--- | :--- |
-| **B** | Toggle **X-Ray Visualizer** (1,024 glowing velocity streaks + live 48-slice TEV density atlas) |
-| **1** | Open/close **16K Tiled `.ppm` Render Menu** (pauses physics & audio) |
-| **2** | Toggle **HUD** on/off for clean screenshots |
-| **D-Pad** | Orbit & tilt camera 360° (or dial in custom Width/Height in the `.ppm` Render Menu) |
-| **+ / -** | Zoom in / out |
-| **A** | Reset simulation & audio (or save `.ppm` to SD card when in Render Menu) |
-| **HOME** | Escape back to the Homebrew Channel |
+- **B** — Toggle X-Ray visualizer (1,024 particle velocity streaks + live 48-slice TEV density atlas)
+- **1** — Open/close the `.ppm` render menu (pauses physics & audio)
+- **2** — Hide/show the HUD for clean screenshots
+- **D-Pad** — Orbit & tilt the camera 360° (or change Width/Height in the `.ppm` menu)
+- **+ / -** — Zoom in / out
+- **A** — Reset simulation & 48 kHz audio (or save `.ppm` to `sd:/` when in the render menu)
+- **HOME** — Exit back to the Homebrew Channel
 
-## Building (devkitPPC / libogc)
+## Building
+
+Requires `devkitPPC`, `libogc`, and `libfat`:
 
 ```bash
 make clean && make
 cp cursed_physx_wii.dol apps/cursed_physx_wii/boot.dol
 ```
 
-Drop `apps/cursed_physx_wii/` onto `sd:/apps/cursed_physx_wii/` and launch via the **Homebrew Channel**.
+Copy `apps/cursed_physx_wii/` to `sd:/apps/cursed_physx_wii/` on your SD card and launch it from the Homebrew Channel.
