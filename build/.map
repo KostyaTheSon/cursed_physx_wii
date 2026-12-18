@@ -7963,7 +7963,7 @@ Linker script and memory map
                                  0xca (size before relaxing)
 
 .debug_loclists
-                0x00000000    0x5a3b2
+                0x00000000    0x5a3c2
  *(.debug_loclists)
  .debug_loclists
                 0x00000000       0xb8 gx_video.o
@@ -7972,141 +7972,141 @@ Linker script and memory map
  .debug_loclists
                 0x000004d2      0xcb8 scene_models.o
  .debug_loclists
-                0x0000118a     0x2ff8 tev_fluid.o
+                0x0000118a     0x3008 tev_fluid.o
  .debug_loclists
-                0x00004182     0x17d6 /opt/devkitpro/libogc/lib/wii/libaesnd.a(aesndlib.o)
+                0x00004192     0x17d6 /opt/devkitpro/libogc/lib/wii/libaesnd.a(aesndlib.o)
  .debug_loclists
-                0x00005958     0x4feb /opt/devkitpro/libogc/lib/wii/libwiiuse.a(wpad.o)
+                0x00005968     0x4feb /opt/devkitpro/libogc/lib/wii/libwiiuse.a(wpad.o)
  .debug_loclists
-                0x0000a943      0x4f1 /opt/devkitpro/libogc/lib/wii/libwiiuse.a(motion_plus.o)
+                0x0000a953      0x4f1 /opt/devkitpro/libogc/lib/wii/libwiiuse.a(motion_plus.o)
  .debug_loclists
-                0x0000ae34      0x450 /opt/devkitpro/libogc/lib/wii/libwiiuse.a(dynamics.o)
+                0x0000ae44      0x450 /opt/devkitpro/libogc/lib/wii/libwiiuse.a(dynamics.o)
  .debug_loclists
-                0x0000b284      0x711 /opt/devkitpro/libogc/lib/wii/libwiiuse.a(io.o)
+                0x0000b294      0x711 /opt/devkitpro/libogc/lib/wii/libwiiuse.a(io.o)
  .debug_loclists
-                0x0000b995      0x92f /opt/devkitpro/libogc/lib/wii/libwiiuse.a(io_wii.o)
+                0x0000b9a5      0x92f /opt/devkitpro/libogc/lib/wii/libwiiuse.a(io_wii.o)
  .debug_loclists
-                0x0000c2c4      0xda8 /opt/devkitpro/libogc/lib/wii/libwiiuse.a(ir.o)
+                0x0000c2d4      0xda8 /opt/devkitpro/libogc/lib/wii/libwiiuse.a(ir.o)
  .debug_loclists
-                0x0000d06c      0x144 /opt/devkitpro/libogc/lib/wii/libwiiuse.a(nunchuk.o)
+                0x0000d07c      0x144 /opt/devkitpro/libogc/lib/wii/libwiiuse.a(nunchuk.o)
  .debug_loclists
-                0x0000d1b0      0x159 /opt/devkitpro/libogc/lib/wii/libwiiuse.a(wiiboard.o)
+                0x0000d1c0      0x159 /opt/devkitpro/libogc/lib/wii/libwiiuse.a(wiiboard.o)
  .debug_loclists
-                0x0000d309     0x1113 /opt/devkitpro/libogc/lib/wii/libwiiuse.a(wiiuse.o)
+                0x0000d319     0x1113 /opt/devkitpro/libogc/lib/wii/libwiiuse.a(wiiuse.o)
  .debug_loclists
-                0x0000e41c      0x23a /opt/devkitpro/libogc/lib/wii/libwiiuse.a(speaker.o)
+                0x0000e42c      0x23a /opt/devkitpro/libogc/lib/wii/libwiiuse.a(speaker.o)
  .debug_loclists
-                0x0000e656      0x25e /opt/devkitpro/libogc/lib/wii/libwiiuse.a(classic.o)
+                0x0000e666      0x25e /opt/devkitpro/libogc/lib/wii/libwiiuse.a(classic.o)
  .debug_loclists
-                0x0000e8b4      0xa7f /opt/devkitpro/libogc/lib/wii/libwiiuse.a(events.o)
+                0x0000e8c4      0xa7f /opt/devkitpro/libogc/lib/wii/libwiiuse.a(events.o)
  .debug_loclists
-                0x0000f333       0xa0 /opt/devkitpro/libogc/lib/wii/libwiiuse.a(guitar_hero_3.o)
+                0x0000f343       0xa0 /opt/devkitpro/libogc/lib/wii/libwiiuse.a(guitar_hero_3.o)
  .debug_loclists
-                0x0000f3d3     0x6dcc /opt/devkitpro/libogc/lib/wii/libbte.a(bte.o)
+                0x0000f3e3     0x6dcc /opt/devkitpro/libogc/lib/wii/libbte.a(bte.o)
  .debug_loclists
-                0x0001619f     0x2f68 /opt/devkitpro/libogc/lib/wii/libbte.a(hci.o)
+                0x000161af     0x2f68 /opt/devkitpro/libogc/lib/wii/libbte.a(hci.o)
  .debug_loclists
-                0x00019107     0x21c9 /opt/devkitpro/libogc/lib/wii/libbte.a(l2cap.o)
+                0x00019117     0x21c9 /opt/devkitpro/libogc/lib/wii/libbte.a(l2cap.o)
  .debug_loclists
-                0x0001b2d0      0x350 /opt/devkitpro/libogc/lib/wii/libbte.a(btmemb.o)
+                0x0001b2e0      0x350 /opt/devkitpro/libogc/lib/wii/libbte.a(btmemb.o)
  .debug_loclists
-                0x0001b620      0x5cc /opt/devkitpro/libogc/lib/wii/libbte.a(btmemr.o)
+                0x0001b630      0x5cc /opt/devkitpro/libogc/lib/wii/libbte.a(btmemr.o)
  .debug_loclists
-                0x0001bbec      0x8d0 /opt/devkitpro/libogc/lib/wii/libbte.a(btpbuf.o)
+                0x0001bbfc      0x8d0 /opt/devkitpro/libogc/lib/wii/libbte.a(btpbuf.o)
  .debug_loclists
-                0x0001c4bc      0x8ba /opt/devkitpro/libogc/lib/wii/libbte.a(physbusif.o)
+                0x0001c4cc      0x8ba /opt/devkitpro/libogc/lib/wii/libbte.a(physbusif.o)
  .debug_loclists
-                0x0001cd76      0x3e4 /opt/devkitpro/libogc/lib/wii/libogc.a(cache.o)
+                0x0001cd86      0x3e4 /opt/devkitpro/libogc/lib/wii/libogc.a(cache.o)
  .debug_loclists
-                0x0001d15a      0x85a /opt/devkitpro/libogc/lib/wii/libogc.a(newlib_syscalls.o)
+                0x0001d16a      0x85a /opt/devkitpro/libogc/lib/wii/libogc.a(newlib_syscalls.o)
  .debug_loclists
-                0x0001d9b4      0x7d9 /opt/devkitpro/libogc/lib/wii/libogc.a(lwpc_alarm.o)
+                0x0001d9c4      0x7d9 /opt/devkitpro/libogc/lib/wii/libogc.a(lwpc_alarm.o)
  .debug_loclists
-                0x0001e18d      0x2c4 /opt/devkitpro/libogc/lib/wii/libogc.a(lwpc_queue.o)
+                0x0001e19d      0x2c4 /opt/devkitpro/libogc/lib/wii/libogc.a(lwpc_queue.o)
  .debug_loclists
-                0x0001e451      0x54e /opt/devkitpro/libogc/lib/wii/libogc.a(lwpc_thread.o)
+                0x0001e461      0x54e /opt/devkitpro/libogc/lib/wii/libogc.a(lwpc_thread.o)
  .debug_loclists
-                0x0001e99f      0x663 /opt/devkitpro/libogc/lib/wii/libogc.a(lwpc_sem.o)
+                0x0001e9af      0x663 /opt/devkitpro/libogc/lib/wii/libogc.a(lwpc_sem.o)
  .debug_loclists
-                0x0001f002      0x486 /opt/devkitpro/libogc/lib/wii/libogc.a(lwp_queue.o)
+                0x0001f012      0x486 /opt/devkitpro/libogc/lib/wii/libogc.a(lwp_queue.o)
  .debug_loclists
-                0x0001f488       0xba /opt/devkitpro/libogc/lib/wii/libogc.a(lwp_wkspace.o)
+                0x0001f498       0xba /opt/devkitpro/libogc/lib/wii/libogc.a(lwp_wkspace.o)
  .debug_loclists
-                0x0001f542      0x804 /opt/devkitpro/libogc/lib/wii/libogc.a(lwp_heap.o)
+                0x0001f552      0x804 /opt/devkitpro/libogc/lib/wii/libogc.a(lwp_heap.o)
  .debug_loclists
-                0x0001fd46     0x2863 /opt/devkitpro/libogc/lib/wii/libogc.a(video.o)
+                0x0001fd56     0x2863 /opt/devkitpro/libogc/lib/wii/libogc.a(video.o)
  .debug_loclists
-                0x000225a9     0x4a80 /opt/devkitpro/libogc/lib/wii/libogc.a(system.o)
+                0x000225b9     0x4a80 /opt/devkitpro/libogc/lib/wii/libogc.a(system.o)
  .debug_loclists
-                0x00027029     0xa5b3 /opt/devkitpro/libogc/lib/wii/libogc.a(gx.o)
+                0x00027039     0xa5b3 /opt/devkitpro/libogc/lib/wii/libogc.a(gx.o)
  .debug_loclists
-                0x000315dc      0xeb1 /opt/devkitpro/libogc/lib/wii/libogc.a(gu.o)
+                0x000315ec      0xeb1 /opt/devkitpro/libogc/lib/wii/libogc.a(gu.o)
  .debug_loclists
-                0x0003248d      0x4a0 /opt/devkitpro/libogc/lib/wii/libogc.a(audio.o)
+                0x0003249d      0x4a0 /opt/devkitpro/libogc/lib/wii/libogc.a(audio.o)
  .debug_loclists
-                0x0003292d      0x8bc /opt/devkitpro/libogc/lib/wii/libogc.a(dsp.o)
+                0x0003293d      0x8bc /opt/devkitpro/libogc/lib/wii/libogc.a(dsp.o)
  .debug_loclists
-                0x000331e9     0x1c31 /opt/devkitpro/libogc/lib/wii/libogc.a(si.o)
+                0x000331f9     0x1c31 /opt/devkitpro/libogc/lib/wii/libogc.a(si.o)
  .debug_loclists
-                0x00034e1a      0x3c7 /opt/devkitpro/libogc/lib/wii/libogc.a(timesupp.o)
+                0x00034e2a      0x3c7 /opt/devkitpro/libogc/lib/wii/libogc.a(timesupp.o)
  .debug_loclists
-                0x000351e1      0x455 /opt/devkitpro/libogc/lib/wii/libogc.a(sbrk.o)
+                0x000351f1      0x455 /opt/devkitpro/libogc/lib/wii/libogc.a(sbrk.o)
  .debug_loclists
-                0x00035636       0x17 /opt/devkitpro/libogc/lib/wii/libogc.a(argv.o)
+                0x00035646       0x17 /opt/devkitpro/libogc/lib/wii/libogc.a(argv.o)
  .debug_loclists
-                0x0003564d      0x245 /opt/devkitpro/libogc/lib/wii/libogc.a(default_panic.o)
+                0x0003565d      0x245 /opt/devkitpro/libogc/lib/wii/libogc.a(default_panic.o)
  .debug_loclists
-                0x00035892     0x459c /opt/devkitpro/libogc/lib/wii/libogc.a(ipc.o)
+                0x000358a2     0x459c /opt/devkitpro/libogc/lib/wii/libogc.a(ipc.o)
  .debug_loclists
-                0x00039e2e      0x1c6 /opt/devkitpro/libogc/lib/wii/libogc.a(stm.o)
+                0x00039e3e      0x1c6 /opt/devkitpro/libogc/lib/wii/libogc.a(stm.o)
  .debug_loclists
-                0x00039ff4      0x73b /opt/devkitpro/libogc/lib/wii/libogc.a(ios.o)
+                0x0003a004      0x73b /opt/devkitpro/libogc/lib/wii/libogc.a(ios.o)
  .debug_loclists
-                0x0003a72f     0x3bb9 /opt/devkitpro/libogc/lib/wii/libogc.a(es.o)
+                0x0003a73f     0x3bb9 /opt/devkitpro/libogc/lib/wii/libogc.a(es.o)
  .debug_loclists
-                0x0003e2e8     0x33cb /opt/devkitpro/libogc/lib/wii/libogc.a(isfs.o)
+                0x0003e2f8     0x33cb /opt/devkitpro/libogc/lib/wii/libogc.a(isfs.o)
  .debug_loclists
-                0x000416b3     0x414a /opt/devkitpro/libogc/lib/wii/libogc.a(usb.o)
+                0x000416c3     0x414a /opt/devkitpro/libogc/lib/wii/libogc.a(usb.o)
  .debug_loclists
-                0x000457fd      0xae5 /opt/devkitpro/libogc/lib/wii/libogc.a(conf.o)
+                0x0004580d      0xae5 /opt/devkitpro/libogc/lib/wii/libogc.a(conf.o)
  .debug_loclists
-                0x000462e2      0x6c6 /opt/devkitpro/libogc/lib/wii/libogc.a(wiilaunch.o)
+                0x000462f2      0x6c6 /opt/devkitpro/libogc/lib/wii/libogc.a(wiilaunch.o)
  .debug_loclists
-                0x000469a8       0xe0 /opt/devkitpro/libogc/lib/wii/libogc.a(exception.o)
+                0x000469b8       0xe0 /opt/devkitpro/libogc/lib/wii/libogc.a(exception.o)
  .debug_loclists
-                0x00046a88      0xb16 /opt/devkitpro/libogc/lib/wii/libogc.a(interrupt.o)
+                0x00046a98      0xb16 /opt/devkitpro/libogc/lib/wii/libogc.a(interrupt.o)
  .debug_loclists
-                0x0004759e     0x1703 /opt/devkitpro/libogc/lib/wii/libogc.a(thread.o)
+                0x000475ae     0x1703 /opt/devkitpro/libogc/lib/wii/libogc.a(thread.o)
  .debug_loclists
-                0x00048ca1      0xa76 /opt/devkitpro/libogc/lib/wii/libogc.a(sync.o)
+                0x00048cb1      0xa76 /opt/devkitpro/libogc/lib/wii/libogc.a(sync.o)
  .debug_loclists
-                0x00049717      0x5e0 /opt/devkitpro/libogc/lib/wii/libogc.a(tick.o)
+                0x00049727      0x5e0 /opt/devkitpro/libogc/lib/wii/libogc.a(tick.o)
  .debug_loclists
-                0x00049cf7     0x13b6 /opt/devkitpro/libogc/lib/wii/libogc.a(lwpc_sync.o)
+                0x00049d07     0x13b6 /opt/devkitpro/libogc/lib/wii/libogc.a(lwpc_sync.o)
  .debug_loclists
-                0x0004b0ad     0x2b40 /opt/devkitpro/libogc/lib/wii/libogc.a(console.o)
+                0x0004b0bd     0x2b40 /opt/devkitpro/libogc/lib/wii/libogc.a(console.o)
  .debug_loclists
-                0x0004dbed     0x13e0 /opt/devkitpro/libogc/lib/wii/libogc.a(pad.o)
+                0x0004dbfd     0x13e0 /opt/devkitpro/libogc/lib/wii/libogc.a(pad.o)
  .debug_loclists
-                0x0004efcd     0x437a /opt/devkitpro/libogc/lib/wii/libogc.a(exi.o)
+                0x0004efdd     0x437a /opt/devkitpro/libogc/lib/wii/libogc.a(exi.o)
  .debug_loclists
-                0x00053347     0x1c8d /opt/devkitpro/libogc/lib/wii/libogc.a(usbgecko.o)
+                0x00053357     0x1c8d /opt/devkitpro/libogc/lib/wii/libogc.a(usbgecko.o)
  .debug_loclists
-                0x00054fd4     0x1056 /opt/devkitpro/libogc/lib/wii/libogc.a(kprintf.o)
+                0x00054fe4     0x1056 /opt/devkitpro/libogc/lib/wii/libogc.a(kprintf.o)
  .debug_loclists
-                0x0005602a     0x2680 /opt/devkitpro/libogc/lib/wii/libogc.a(network_wii.o)
+                0x0005603a     0x2680 /opt/devkitpro/libogc/lib/wii/libogc.a(network_wii.o)
  .debug_loclists
-                0x000586aa      0x1fc /opt/devkitpro/libogc/lib/wii/libogc.a(soc_init.o)
+                0x000586ba      0x1fc /opt/devkitpro/libogc/lib/wii/libogc.a(soc_init.o)
  .debug_loclists
-                0x000588a6      0x7e7 /opt/devkitpro/libogc/lib/wii/libogc.a(soc_util.o)
+                0x000588b6      0x7e7 /opt/devkitpro/libogc/lib/wii/libogc.a(soc_util.o)
  .debug_loclists
-                0x0005908d       0x2e /opt/devkitpro/libogc/lib/wii/libogc.a(soc_common.o)
+                0x0005909d       0x2e /opt/devkitpro/libogc/lib/wii/libogc.a(soc_common.o)
  .debug_loclists
-                0x000590bb       0x5c /opt/devkitpro/devkitPPC/lib/gcc/powerpc-eabi/16.2.0/libgcc.a(_floatundisf.o)
+                0x000590cb       0x5c /opt/devkitpro/devkitPPC/lib/gcc/powerpc-eabi/16.2.0/libgcc.a(_floatundisf.o)
  .debug_loclists
-                0x00059117      0xa6d /opt/devkitpro/devkitPPC/lib/gcc/powerpc-eabi/16.2.0/libgcc.a(_udivdi3.o)
+                0x00059127      0xa6d /opt/devkitpro/devkitPPC/lib/gcc/powerpc-eabi/16.2.0/libgcc.a(_udivdi3.o)
  .debug_loclists
-                0x00059b84      0x82e /opt/devkitpro/devkitPPC/lib/gcc/powerpc-eabi/16.2.0/libgcc.a(_umoddi3.o)
+                0x00059b94      0x82e /opt/devkitpro/devkitPPC/lib/gcc/powerpc-eabi/16.2.0/libgcc.a(_umoddi3.o)
 
 .debug_macro
  *(.debug_macro)

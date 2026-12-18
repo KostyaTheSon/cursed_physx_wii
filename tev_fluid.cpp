@@ -921,15 +921,15 @@ void tevFluidDraw(Mtx view) {
         for (int iz = 2; iz != NZ - 2; ++iz) {
             for (int ix = 2; ix != NX - 2; ++ix) {
                 bool p0 = grid[iy][iz][ix] >= ISO;
-                u32 base = (u32)(ix | (iy * 32) | (iz * 1024));
+                u32 base = (u32)(ix | (iy * 32) | (iz * 4096));
                 if (p0 != (grid[iy][iz][ix+1] >= ISO) && vIdx[iy][iz][ix] && vIdx[iy-1][iz][ix] && vIdx[iy-1][iz-1][ix] && vIdx[iy][iz-1][ix]) {
-                    if (32768 > quadCount) s_quadList[quadCount++] = base;
+                    if (16000 > quadCount) s_quadList[quadCount++] = base;
                 }
                 if (p0 != (grid[iy+1][iz][ix] >= ISO) && vIdx[iy][iz][ix] && vIdx[iy][iz][ix-1] && vIdx[iy][iz-1][ix-1] && vIdx[iy][iz-1][ix]) {
-                    if (32768 > quadCount) s_quadList[quadCount++] = base | 32768u;
+                    if (16000 > quadCount) s_quadList[quadCount++] = base | 131072u;
                 }
                 if (p0 != (grid[iy][iz+1][ix] >= ISO) && vIdx[iy][iz][ix] && vIdx[iy-1][iz][ix] && vIdx[iy-1][iz][ix-1] && vIdx[iy][iz][ix-1]) {
-                    if (32768 > quadCount) s_quadList[quadCount++] = base | 65536u;
+                    if (16000 > quadCount) s_quadList[quadCount++] = base | 262144u;
                 }
             }
         }
@@ -968,11 +968,11 @@ void tevFluidDraw(Mtx view) {
     for (int q = 0; q != quadCount; ++q) {
         u32 code = s_quadList[q];
         int ix = code & 31;
-        int iy = (code >> 5) & 31;
-        int iz = (code >> 10) & 31;
-        if (code & 32768u) {
+        int iy = (code >> 5) & 127;
+        int iz = (code >> 12) & 31;
+        if (code & 131072u) {
             emitSN(ix, iy, iz); emitSN(ix-1, iy, iz); emitSN(ix-1, iy, iz-1); emitSN(ix, iy, iz-1);
-        } else if (code & 65536u) {
+        } else if (code & 262144u) {
             emitSN(ix, iy, iz); emitSN(ix, iy-1, iz); emitSN(ix-1, iy-1, iz); emitSN(ix-1, iy, iz);
         } else {
             emitSN(ix, iy, iz); emitSN(ix, iy-1, iz); emitSN(ix, iy-1, iz-1); emitSN(ix, iy, iz-1);
