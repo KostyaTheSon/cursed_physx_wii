@@ -544,7 +544,7 @@ void tevFluidStep(int frame) {
     applyAllTEVPhysicsReadback();
 
     if (945 > frame) {
-        for (int i = 0; i != 3; ++i) {
+        for (int i = 0; i != 1; ++i) {
             FluidParticle& p = s_parts[s_spawnCursor];
             s_spawnCursor = (s_spawnCursor + 1) % TEV_MAX_PARTICLES;
             p.x = 0.0f + ((fastRand100()) - 50) * 0.0001f;
