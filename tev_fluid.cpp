@@ -31,8 +31,8 @@ static bool s_debugParticles = false;
 static bool s_showHud = true;
 void tevFluidToggleHud() { s_showHud = !s_showHud; }
 void tevFluidToggleVisualizer() { s_debugParticles = !s_debugParticles; }
-static int s_prevMinY = 1, s_prevMaxY = 78;
-static constexpr int NX = 24, NY = 80, NZ = 24;
+static int s_prevMinY = 1, s_prevMaxY = 46;
+static constexpr int NX = 24, NY = 48, NZ = 24;
 static constexpr float minX = -1.16f, maxX = 1.16f, dx = (maxX - minX) / (NX - 1);
 static constexpr float minY = -0.72f, maxY = 1.48f, dy = (maxY - minY) / (NY - 1);
 static constexpr float minZ = -1.16f, maxZ = 1.16f, dz = (maxZ - minZ) / (NZ - 1);
@@ -561,14 +561,15 @@ void tevFluidStep(int frame) {
 
     for (int i = 0; i != TEV_MAX_PARTICLES; ++i) {
         FluidParticle& a = s_parts[i]; if (!a.active) continue;
-        int hx = cX[i], hy = cY[i], hz = cZ[i];
+        int hx = cX[i], hy = cY[i], hz = cZ[i], nChecks = 0;
 
-        for (int dz = -1; dz <= 1; ++dz) if (hz+dz >= 0 && H_N > hz+dz)
+        for (int dz = -1; dz <= 1 && 8 > nChecks; ++dz) if (hz+dz >= 0 && H_N > hz+dz)
         for (int dy = -1; dy <= 1; ++dy) if (hy+dy >= 0 && H_N > hy+dy)
         for (int dx = -1; dx <= 1; ++dx) if (hx+dx >= 0 && H_N > hx+dx)
         for (int j = head[hy+dy][hz+dz][hx+dx]; j != -1; j = nextP[j]) {
             if (j <= i) continue;
             FluidParticle& b = s_parts[j]; if (!b.active) continue;
+            if (++nChecks > 8) break;
             float dxp = b.x - a.x, dyp = b.y - a.y, dzp = b.z - a.z, rSum = a.radius + b.radius;
             float d2 = dxp*dxp + dyp*dyp + dzp*dzp;
             if (rSum * rSum > d2 && d2 > 0.000001f) {
@@ -611,7 +612,7 @@ void tevFluidStep(int frame) {
     }
 }
 
-static int s_gridYStart = 1, s_gridYEnd2 = 77;
+static int s_gridYStart = 1, s_gridYEnd2 = 45;
 void tevFluidUpdateTEV() {
     runAllTEVPhysicsPasses();
     int clearRows = s_prevMaxY - s_prevMinY + 1;
@@ -661,11 +662,11 @@ void tevFluidUpdateTEV() {
     s_prevMaxY = ((NY - 1) > yEnd ? yEnd + 1 : NY) - 1;
 
     // Hardware TEV bilinear 3D grid smoothing pass (144x128 6x5 slice atlas) — replaces CPU smoothG loop!
-    static constexpr int SM_COLS = 10, SM_W = 240, SM_H = 192;
+    static constexpr int SM_COLS = 10, SM_W = 240, SM_H = 120;
     static u8 s_gridAtlas[SM_W * SM_H * 4] ATTRIBUTE_ALIGN(32);
     static GXTexObj s_gridAtlasObj;
     memset(s_gridAtlas, 0, sizeof(s_gridAtlas));
-    for (int iy = s_prevMinY; iy <= s_prevMaxY && 80 > iy; ++iy) {
+    for (int iy = s_prevMinY; iy <= s_prevMaxY && 50 > iy; ++iy) {
         int ox = (iy % SM_COLS) * NX, oz = (iy / SM_COLS) * NZ;
         for (int iz = 0; NZ > iz; ++iz) {
             for (int ix = 0; NX > ix; ++ix) {
@@ -731,7 +732,7 @@ void tevFluidUpdateTEV() {
     }
     GX_DrawDone();
     DCInvalidateRange(s_gridAtlas, sizeof(s_gridAtlas));
-    for (int iy = yStart; yEnd > iy && 80 > iy; ++iy) {
+    for (int iy = yStart; yEnd > iy && 50 > iy; ++iy) {
         int ox = (iy % SM_COLS) * NX, oz = (iy / SM_COLS) * NZ;
         for (int iz = 1; NZ - 1 > iz; ++iz) {
             for (int ix = 1; NX - 1 > ix; ++ix) {
@@ -862,13 +863,13 @@ void tevFluidDraw(Mtx view) {
             }
             GX_End();
         }
-        drawHudText("TEV 3D DENSITY ATLAS 80 SLICES", 14.0f, 198.0f, 2.0f, 130, 220, 90);
+        drawHudText("TEV 3D DENSITY ATLAS 48 SLICES", 44.0f, 126.0f, 2.0f, 130, 220, 90);
         drawHudText("ORANGE: 1024 PARTICLES  B/1: MESH  A: RESET", 44.0f, 434.0f, 2.0f, 240, 200, 140);
         return;
     }
     int yStart = s_gridYStart;
     int yEnd2  = s_gridYEnd2;
-    int subStart = (int)((s_poolY - minY) / dy) - 1;
+    int subStart = (int)((s_poolY - minY) / dy);
     if (subStart > yStart) yStart = subStart;
     constexpr float ISO = 0.24f;
     constexpr int CE[12][2] = {{0,1},{2,3},{4,5},{6,7},{0,2},{1,3},{4,6},{5,7},{0,4},{1,5},{2,6},{3,7}};
@@ -933,13 +934,13 @@ void tevFluidDraw(Mtx view) {
                 bool p0 = grid[iy][iz][ix] >= ISO;
                 u32 base = (u32)(ix | (iy * 32) | (iz * 4096));
                 if (p0 != (grid[iy][iz][ix+1] >= ISO) && vIdx[iy][iz][ix] && vIdx[iy-1][iz][ix] && vIdx[iy-1][iz-1][ix] && vIdx[iy][iz-1][ix]) {
-                    if (5600 > quadCount) s_quadList[quadCount++] = base;
+                    if (3800 > quadCount) s_quadList[quadCount++] = base;
                 }
                 if (p0 != (grid[iy+1][iz][ix] >= ISO) && vIdx[iy][iz][ix] && vIdx[iy][iz][ix-1] && vIdx[iy][iz-1][ix-1] && vIdx[iy][iz-1][ix]) {
-                    if (5600 > quadCount) s_quadList[quadCount++] = base | 131072u;
+                    if (3800 > quadCount) s_quadList[quadCount++] = base | 131072u;
                 }
                 if (p0 != (grid[iy][iz+1][ix] >= ISO) && vIdx[iy][iz][ix] && vIdx[iy-1][iz][ix] && vIdx[iy-1][iz][ix-1] && vIdx[iy][iz][ix-1]) {
-                    if (5600 > quadCount) s_quadList[quadCount++] = base | 262144u;
+                    if (3800 > quadCount) s_quadList[quadCount++] = base | 262144u;
                 }
             }
         }
