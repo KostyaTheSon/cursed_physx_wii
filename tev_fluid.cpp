@@ -874,7 +874,7 @@ void tevFluidDraw(Mtx view) {
             GX_End();
         }
         drawHudText("TEV 3D DENSITY ATLAS 48 SLICES", 44.0f, 126.0f, 2.0f, 130, 220, 90);
-        drawHudText("ORANGE: 1024 PARTICLES  B/1: MESH  A: RESET", 24.0f, 438.0f, 2.0f, 240, 200, 140);
+        drawHudText("ORANGE: 1024 PARTICLES  B/1: MESH  2: HUD", 24.0f, 438.0f, 2.0f, 240, 200, 140);
         return;
     }
     int yStart = s_gridYStart;
@@ -1010,5 +1010,5 @@ void tevFluidDraw(Mtx view) {
     GX_SetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
     GX_SetChanCtrl(GX_COLOR0A0, GX_ENABLE, GX_SRC_REG, GX_SRC_VTX, GX_LIGHT0, GX_DF_CLAMP, GX_AF_NONE);
     GX_SetChanMatColor(GX_COLOR0A0, (GXColor){ 255, 255, 255, 255 });
-    drawHudText("TEV SURFACE NETS  B/1: XRAY  DPAD: CAM", 24.0f, 438.0f, 2.0f, 160, 160, 160);
+    drawHudText("TEV SURFACE NETS  B/1: XRAY  2: HUD", 24.0f, 438.0f, 2.0f, 160, 160, 160);
 }
