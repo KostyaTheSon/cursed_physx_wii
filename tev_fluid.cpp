@@ -431,20 +431,33 @@ static void runAllTEVPhysicsPasses() {
     GX_SetTevColorIn(GX_TEVSTAGE8, GX_CC_ZERO, GX_CC_C0, GX_CC_C0, GX_CC_ZERO);
     GX_SetTevColorOp(GX_TEVSTAGE8, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_4, GX_TRUE, GX_TEVREG1);
 
-    // Stage 9: CPREV.r = (K2.r > C1.r) ? (C2.r + K2.b (64)) : C2.r
-    GX_SetTevKColorSel(GX_TEVSTAGE9, GX_TEV_KCSEL_K2);
-    GX_SetTevSwapMode(GX_TEVSTAGE9, GX_TEV_SWAP0, GX_TEV_SWAP0);
+    // Stage 9: CPREV.r = C1.r + C1.g (via SWAP1 on C1)
+    GX_SetTevSwapMode(GX_TEVSTAGE9, GX_TEV_SWAP1, GX_TEV_SWAP0);
     GX_SetTevOrder(GX_TEVSTAGE9, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLORNULL);
-    GX_SetTevColorIn(GX_TEVSTAGE9, GX_CC_KONST, GX_CC_C1, GX_CC_HALF, GX_CC_ZERO);
-    GX_SetTevColorOp(GX_TEVSTAGE9, GX_TEV_COMP_R8_GT, GX_TB_ZERO, GX_CS_DIVIDE_2, GX_TRUE, GX_TEVPREV);
+    GX_SetTevColorIn(GX_TEVSTAGE9, GX_CC_ZERO, GX_CC_C1, GX_CC_ONE, GX_CC_ZERO);
+    GX_SetTevColorOp(GX_TEVSTAGE9, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
 
-    // Stage 10: CPREV = CPREV + C2 (combines Sphere 1 0x80 and Sphere 2 0x40 flags into Red)
-    GX_SetNumTevStages(11);
-    GX_SetTevSwapMode(GX_TEVSTAGE10, GX_TEV_SWAP0, GX_TEV_SWAP0);
+    // Stage 10: CPREV.r = C1.r + C1.g + C1.b (= 4*d2^2)
+    GX_SetTevSwapMode(GX_TEVSTAGE10, GX_TEV_SWAP2, GX_TEV_SWAP0);
     GX_SetTevOrder(GX_TEVSTAGE10, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLORNULL);
-    GX_SetTevColorIn(GX_TEVSTAGE10, GX_CC_CPREV, GX_CC_C2, GX_CC_ONE, GX_CC_ZERO);
+    GX_SetTevColorIn(GX_TEVSTAGE10, GX_CC_CPREV, GX_CC_C1, GX_CC_ONE, GX_CC_ZERO);
     GX_SetTevColorOp(GX_TEVSTAGE10, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
 
+    // Stage 11: CPREV.r = (K2.r > CPREV.r) ? 64 (0x40) : 0  [Sphere 2 Hit Flag]
+    GX_SetTevKColorSel(GX_TEVSTAGE11, GX_TEV_KCSEL_K2);
+    GX_SetTevSwapMode(GX_TEVSTAGE11, GX_TEV_SWAP0, GX_TEV_SWAP0);
+    GX_SetTevOrder(GX_TEVSTAGE11, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLORNULL);
+    GX_SetTevColorIn(GX_TEVSTAGE11, GX_CC_KONST, GX_CC_CPREV, GX_CC_HALF, GX_CC_ZERO);
+    GX_SetTevColorOp(GX_TEVSTAGE11, GX_TEV_COMP_R8_GT, GX_TB_ZERO, GX_CS_DIVIDE_2, GX_TRUE, GX_TEVPREV);
+
+    // Stage 12: CPREV = CPREV + C2 (combines Sphere 1 0x80 and Sphere 2 0x40 flags into Red)
+    GX_SetNumTevStages(13);
+    GX_SetTevSwapMode(GX_TEVSTAGE12, GX_TEV_SWAP0, GX_TEV_SWAP0);
+    GX_SetTevOrder(GX_TEVSTAGE12, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLORNULL);
+    GX_SetTevColorIn(GX_TEVSTAGE12, GX_CC_CPREV, GX_CC_C2, GX_CC_ONE, GX_CC_ZERO);
+    GX_SetTevColorOp(GX_TEVSTAGE12, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+
+    drawGPGPUQuad();
     queueEFBTileRGBA8(s_sphereOut);
 
     // Pipeline EFB copies without stalling the CPU FIFO mid-frame (second pass / VSync drains FIFO before frame N+1 readback)
