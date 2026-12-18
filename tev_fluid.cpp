@@ -586,13 +586,13 @@ void tevFluidStep(int frame) {
         FluidParticle& a = s_parts[i]; if (!a.active) continue;
         int hx = cX[i], hy = cY[i], hz = cZ[i], nChecks = 0;
 
-        for (int dz = -1; dz <= 1 && 8 > nChecks; ++dz) if (hz+dz >= 0 && H_N > hz+dz)
+        for (int dz = -1; dz <= 1 && 16 > nChecks; ++dz) if (hz+dz >= 0 && H_N > hz+dz)
         for (int dy = -1; dy <= 1; ++dy) if (hy+dy >= 0 && H_N > hy+dy)
         for (int dx = -1; dx <= 1; ++dx) if (hx+dx >= 0 && H_N > hx+dx)
         for (int j = head[hy+dy][hz+dz][hx+dx]; j != -1; j = nextP[j]) {
             if (j <= i) continue;
             FluidParticle& b = s_parts[j]; if (!b.active) continue;
-            if (++nChecks > 8) break;
+            if (++nChecks > 16) break;
             float dxp = b.x - a.x, dyp = b.y - a.y, dzp = b.z - a.z, rSum = a.radius + b.radius;
             float d2 = dxp*dxp + dyp*dyp + dzp*dzp;
             if (rSum * rSum > d2 && d2 > 0.000001f) {
@@ -607,14 +607,15 @@ void tevFluidStep(int frame) {
                     float nx = dxp * invD, ny = dyp * invD, nz = dzp * invD;
                     a.x -= nx * pen; float yScale = 1.0f; a.y -= ny * pen * yScale; a.z -= nz * pen;
                     b.x += nx * pen; b.y += ny * pen * yScale; b.z += nz * pen;
-                    float impScale = (frame >= 945) ? 0.12f : 0.45f;
-                    a.vx -= nx * impScale; a.vz -= nz * impScale; b.vx += nx * impScale; b.vz += nz * impScale;
-                    a.vy *= 0.50f; b.vy *= 0.50f;
+                    float impScale = (frame >= 945) ? 0.14f : 0.55f;
+                    a.vx -= nx * impScale; a.vy -= ny * impScale * 1.35f; a.vz -= nz * impScale;
+                    b.vx += nx * impScale; b.vy += ny * impScale * 1.35f; b.vz += nz * impScale;
+                    a.vy *= 0.65f; b.vy *= 0.65f;
                 }
             }
         }
 
-        if (-0.28f > a.y && 0.074f > a.radius) a.radius += 0.0018f;
+        if (0.05f > a.y && 0.096f > a.radius) a.radius += 0.0024f;
         if (frame >= 945 && a.y < -0.15f) {
             a.vx *= 0.86f;
             a.vz *= 0.86f;
