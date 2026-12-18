@@ -87,9 +87,8 @@ int main() {
         // Step at most ONCE per render frame so tev_fluid buffers never overflow!
         if (simFrame <= targetFrame) {
             tevFluidStep(simFrame++);
+            tevFluidUpdateTEV();
         }
-
-        tevFluidUpdateTEV();
         u32 held = WPAD_ButtonsHeld(0);
         if (held & WPAD_BUTTON_LEFT)  camYaw -= 0.03f;
         if (held & WPAD_BUTTON_RIGHT) camYaw += 0.03f;
