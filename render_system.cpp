@@ -8,21 +8,24 @@
 #include <fat.h>
 #include <malloc.h>
 
-static bool s_fatMounted = false;
-static u8*  s_tileDMA    = nullptr; // 640x480x4 in fast MEM1 scratchpad (32-byte aligned)
-static u8*  s_rowStrip   = nullptr; // 15360x480x3 in MEM2 (~22 MB)
+static bool  s_fatMounted = false;
+static u8*   s_tileDMA    = nullptr; // 640x480x4 in fast MEM1 scratchpad (32-byte aligned)
+static u8*   s_rowStrip   = nullptr; // 15360x472x3 in MEM2 (~21.7 MB)
+static char* s_ioBuf      = nullptr; // 2 MB stdio buffer in MEM2
 
 void renderSystemInit() {
     s_fatMounted = fatInitDefault();
-    u32 dmaBytes   = 640u * 136u * 4u;
+    u32 dmaBytes   = 640u * 480u * 4u;
     s_tileDMA = (u8*)memalign(32, dmaBytes);
 
     void* lo = SYS_GetArena2Lo();
     uintptr_t aligned = ((uintptr_t)lo + 31u) & ~31u;
-    u32 stripBytes = 15360u * 128u * 3u;
-    if ((uintptr_t)SYS_GetArena2Hi() > aligned + stripBytes + 1024u) {
+    u32 stripBytes = 15360u * 472u * 3u;
+    u32 ioBytes    = 2u * 1024u * 1024u;
+    if ((uintptr_t)SYS_GetArena2Hi() > aligned + stripBytes + ioBytes + 1024u) {
         s_rowStrip = (u8*)aligned;
-        SYS_SetArena2Lo((void*)(aligned + stripBytes));
+        s_ioBuf    = (char*)(aligned + stripBytes);
+        SYS_SetArena2Lo((void*)(aligned + stripBytes + ioBytes));
     }
 }
 
@@ -83,12 +86,13 @@ bool renderSystemExportPPM(Mtx view, int outW, int outH, int& shotIdx) {
     snprintf(path, sizeof(path), "sd:/physx_%dx%d_%02d.ppm", outW, outH, shotIdx++);
     FILE* fp = fopen(path, "wb");
     if (!fp) return false;
+    if (s_ioBuf) setvbuf(fp, s_ioBuf, _IOFBF, 2u * 1024u * 1024u);
 
     fprintf(fp, "P6\n%d %d\n255\n", outW, outH);
 
     constexpr int PAD = 4;
     constexpr int STEP_W = 640 - PAD * 2; // 632 inner pixels per tile
-    constexpr int STEP_H = 128; // 472 inner pixels per tile
+    constexpr int STEP_H = 480 - PAD * 2; // 472 inner pixels per tile (625 tiles total)
     int tilesX = (outW + STEP_W - 1) / STEP_W;
     int tilesY = (outH + STEP_H - 1) / STEP_H;
     int totalTiles = tilesX * tilesY;
@@ -105,12 +109,14 @@ bool renderSystemExportPPM(Mtx view, int outW, int outH, int& shotIdx) {
             int xStart = tx * STEP_W;
             int tileW = (outW - xStart > STEP_W) ? STEP_W : (outW - xStart);
 
-            // Live progress bar on TV preview
-            renderSystemSet3D(view);
-            char msg[80];
-            snprintf(msg, sizeof(msg), "RENDERING %dX%d TILE %d/%d", outW, outH, ty * tilesX + tx + 1, totalTiles);
-            tevFluidDrawHudText(msg, 24.0f, 24.0f, 2.0f, 120, 220, 90);
-            gxVideoSwapBuffers();
+            // Update TV progress once per strip row (avoids 2,000+ VSync stalls)
+            if (tx == 0) {
+                renderSystemSet3D(view);
+                char msg[80];
+                snprintf(msg, sizeof(msg), "RENDERING %dX%d ROW %d/%d", outW, outH, ty + 1, tilesY);
+                tevFluidDrawHudText(msg, 24.0f, 24.0f, 2.0f, 120, 220, 90);
+                gxVideoSwapBuffers();
+            }
 
             // Render full 640x480 EFB with a 4-pixel guard margin around [xStart..xStart+STEP_W, yStart..yStart+STEP_H]
             renderSystemSet3D(view);
@@ -139,12 +145,12 @@ bool renderSystemExportPPM(Mtx view, int outW, int outH, int& shotIdx) {
             tevFluidDraw(view);
             tevFluidSetHud(oldHud);
 
-            GX_SetTexCopySrc(0, 0, 640, 136);
-            GX_SetTexCopyDst(640, 136, GX_TF_RGBA8, GX_FALSE);
+            GX_SetTexCopySrc(0, 0, 640, 480);
+            GX_SetTexCopyDst(640, 480, GX_TF_RGBA8, GX_FALSE);
             GX_CopyTex(s_tileDMA, GX_TRUE);
             GX_PixModeSync();
             GX_DrawDone();
-            DCInvalidateRange(s_tileDMA, 640u * 136u * 4u);
+            DCInvalidateRange(s_tileDMA, 640u * 480u * 4u);
 
             // Unpack inner [PAD .. PAD+tileW, PAD .. PAD+tileH] from MEM1 DMA into MEM2 strip on the fly
             for (int r = 0; r < tileH; ++r) {
