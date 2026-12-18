@@ -295,8 +295,8 @@ static void runAllTEVPhysicsPasses() {
     GX_InitTexObjLOD(&s_posClampTexObj, GX_NEAR, GX_NEAR, 0.0f, 0.0f, 0.0f, GX_FALSE, GX_FALSE, GX_ANISO_1);
     GX_LoadTexObj(&s_posClampTexObj, GX_TEXMAP0);
     GX_SetNumTevStages(6);
-    // K0 = min bounds: X=-1.03f (8), Y=-0.66f (8), Z=-1.03f (8)
-    // K1 = max bounds: X=+1.03f (240), Y=+1.12f (208), Z=+1.03f (240)
+    // K0 = min bounds: X=-1.06f (8), Y=-0.66f (8), Z=-1.06f (8)
+    // K1 = max bounds: X=+1.06f (240), Y=+1.12f (208), Z=+1.06f (240)
     GX_SetTevKColor(GX_KCOLOR0, (GXColor){ 8, 8, 8, 255 });
     GX_SetTevKColor(GX_KCOLOR1, (GXColor){ 240, 252, 252, 255 });
     GX_SetTevKColor(GX_KCOLOR2, (GXColor){ 64, 0, 32, 128 });
@@ -634,10 +634,10 @@ void tevFluidStep(int frame) {
             }
         }
 
-        if (a.x < -1.03f) { a.x = -1.03f; a.vx *= -0.4f; }
-        if (a.x >  1.03f) { a.x =  1.03f; a.vx *= -0.4f; }
-        if (a.z < -1.03f) { a.z = -1.03f; a.vz *= -0.4f; }
-        if (a.z >  1.03f) { a.z =  1.03f; a.vz *= -0.4f; }
+        if (a.x < -1.06f) { a.x = -1.06f; a.vx *= -0.4f; }
+        if (a.x >  1.06f) { a.x =  1.06f; a.vx *= -0.4f; }
+        if (a.z < -1.06f) { a.z = -1.06f; a.vz *= -0.4f; }
+        if (a.z >  1.06f) { a.z =  1.06f; a.vz *= -0.4f; }
     }
 }
 
@@ -958,9 +958,9 @@ void tevFluidDraw(Mtx view) {
                     }
                 }
                 float invH = 1.0f / (float)hits;
-                vxPos[iy][iz][ix][0] = fmaxf(-1.045f, fminf(1.045f, (minX + (ix + sx * invH) * dx) * 1.115f));
+                vxPos[iy][iz][ix][0] = fmaxf(-1.055f, fminf(1.055f, (minX + (ix + sx * invH) * dx) * 1.16f));
                 vxPos[iy][iz][ix][1] = y0 + (sy * invH) * dy;
-                vxPos[iy][iz][ix][2] = fmaxf(-1.045f, fminf(1.045f, (z0 + (sz * invH) * dz) * 1.115f));
+                vxPos[iy][iz][ix][2] = fmaxf(-1.055f, fminf(1.055f, (z0 + (sz * invH) * dz) * 1.16f));
                 float nx = grid[iy][iz][ix - 1] - grid[iy][iz][ix + 1];
                 float ny = grid[iy - 1][iz][ix] - grid[iy + 1][iz][ix];
                 float nz = grid[iy][iz - 1][ix] - grid[iy][iz + 1][ix];

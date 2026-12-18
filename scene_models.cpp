@@ -33,7 +33,7 @@ void sceneDrawBasin(Mtx view) {
         emitQuad( w+t, -h, -w-t, -w-t, -h, -w-t, -w-t, 0.0f, -w-t,  w+t, 0.0f, -w-t,  0, 0, -1, 210, 210, 210);
         emitQuad(-w-t, -h, -w-t, -w-t, -h,  w+t, -w-t, 0.0f,  w+t, -w-t, 0.0f, -w-t, -1, 0,  0, 225, 225, 225);
         emitQuad( w+t, -h,  w+t,  w+t, -h, -w-t,  w+t, 0.0f, -w-t,  w+t, 0.0f,  w+t,  1, 0,  0, 225, 225, 225);
-        emitQuad(-w-0.03f, -h+0.05f, -w-0.03f,  w+0.03f, -h+0.05f, -w-0.03f,  w+0.03f, -h+0.05f,  w+0.03f, -w-0.03f, -h+0.05f,  w+0.03f,  0, 1, 0, 165, 165, 165);
+        emitQuad(-w-0.08f, -h+0.05f, -w-0.08f,  w+0.08f, -h+0.05f, -w-0.08f,  w+0.08f, -h+0.05f,  w+0.08f, -w-0.08f, -h+0.05f,  w+0.08f,  0, 1, 0, 165, 165, 165);
         emitQuad(-w-t, 0,  w,    w+t, 0,  w,    w+t, 0,  w+t, -w-t, 0,  w+t, 0, 1, 0, 255, 255, 255);
         emitQuad(-w-t, 0, -w-t,  w+t, 0, -w-t,  w+t, 0, -w,   -w-t, 0, -w,   0, 1, 0, 255, 255, 255);
         emitQuad(-w-t, 0, -w,   -w,   0, -w,   -w,   0,  w,   -w-t, 0,  w,   0, 1, 0, 255, 255, 255);
