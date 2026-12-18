@@ -623,7 +623,7 @@ void tevFluidUpdateTEV() {
     int minIy = NY - 2, maxIy = 1;
     for (int i = 0; i != TEV_MAX_PARTICLES; ++i) {
         const FluidParticle& p = s_parts[i];
-        if (!p.active) continue;
+        if (!p.active || p.y < s_poolY - 0.08f) continue;
 
         float rad = (p.y > -0.15f) ? 0.138f : fmaxf(0.155f, p.radius * 2.3f);
         float r2 = rad * rad;
@@ -863,7 +863,7 @@ void tevFluidDraw(Mtx view) {
             GX_End();
         }
         drawHudText("TEV 3D DENSITY ATLAS 80 SLICES", 14.0f, 198.0f, 2.0f, 130, 220, 90);
-        drawHudText("ORANGE: 1024 PARTICLES  B/1: MESH  A: RESET", 18.0f, 444.0f, 2.0f, 240, 200, 140);
+        drawHudText("ORANGE: 1024 PARTICLES  B/1: MESH  A: RESET", 44.0f, 434.0f, 2.0f, 240, 200, 140);
         return;
     }
     int yStart = s_gridYStart;
@@ -999,5 +999,5 @@ void tevFluidDraw(Mtx view) {
     GX_SetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
     GX_SetChanCtrl(GX_COLOR0A0, GX_ENABLE, GX_SRC_REG, GX_SRC_VTX, GX_LIGHT0, GX_DF_CLAMP, GX_AF_NONE);
     GX_SetChanMatColor(GX_COLOR0A0, (GXColor){ 255, 255, 255, 255 });
-    drawHudText("TEV SURFACE NETS  B/1: XRAY  DPAD: CAM", 18.0f, 444.0f, 2.0f, 160, 160, 160);
+    drawHudText("TEV SURFACE NETS  B/1: XRAY  DPAD: CAM", 44.0f, 434.0f, 2.0f, 160, 160, 160);
 }
