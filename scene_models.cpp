@@ -91,8 +91,3 @@ void sceneDrawPoolSurface(Mtx view, float poolY) {
               135, 42, 10);
 }
 
-void sceneDrawPhysXWatermark() {
-    // Classic NVIDIA green X-emblem in top-right corner (640x480 ortho)
-    emitQuad(555, 24, 0,  565, 24, 0,  605, 64, 0,  595, 64, 0,  0, 0, 1,  118, 185, 0);
-    emitQuad(595, 24, 0,  605, 24, 0,  565, 64, 0,  555, 64, 0,  0, 0, 1,  118, 185, 0);
-}
