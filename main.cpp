@@ -1,3 +1,4 @@
+#include <cstring>
 #include <cmath>
 #include <cstdio>
 #include <gccore.h>
@@ -178,34 +179,55 @@ int main() {
             } else {
                 const char* devName = (storageCount > 0) ? storages[storageSel].label : "NO STORAGE";
                 char wStr[16], hStr[16];
-                if (ppmW >= 10000 || resDigitIdx == 0) snprintf(wStr, sizeof(wStr), "%05d", ppmW);
-                else                                  snprintf(wStr, sizeof(wStr), "%d", ppmW);
+                int wNeedDigits = (resDigitIdx < 5) ? (5 - resDigitIdx) : 1;
+                int hNeedDigits = (resDigitIdx >= 5) ? (10 - resDigitIdx) : 1;
 
-                if (ppmH >= 10000 || resDigitIdx == 5) snprintf(hStr, sizeof(hStr), "%05d", ppmH);
-                else                                  snprintf(hStr, sizeof(hStr), "%d", ppmH);
+                char wTmp[16], hTmp[16];
+                snprintf(wTmp, sizeof(wTmp), "%d", ppmW);
+                snprintf(hTmp, sizeof(hTmp), "%d", ppmH);
+                int wDigitsShown = ((int)strlen(wTmp) > wNeedDigits) ? (int)strlen(wTmp) : wNeedDigits;
+                int hDigitsShown = ((int)strlen(hTmp) > hNeedDigits) ? (int)strlen(hTmp) : hNeedDigits;
 
-                // Compute exact character index of the active digit for the 'V' down-arrow indicator
-                int wLen = (int)strlen(wStr);
-                int hLen = (int)strlen(hStr);
-                int arrowCharIdx = 5; // "TGA: " is 5 chars
+                snprintf(wStr, sizeof(wStr), "%0*d", wDigitsShown, ppmW);
+                snprintf(hStr, sizeof(hStr), "%0*d", hDigitsShown, ppmH);
+
+                int arrowCharIdx = 5; // "TGA: "
                 if (resDigitIdx < 5) {
                     int posFromRight = 4 - resDigitIdx;
-                    arrowCharIdx += (wLen - 1 - posFromRight);
+                    arrowCharIdx += (wDigitsShown - 1 - posFromRight);
                 } else {
                     int posFromRight = 9 - resDigitIdx;
-                    arrowCharIdx += wLen + 1 + (hLen - 1 - posFromRight);
+                    arrowCharIdx += wDigitsShown + 1 + (hDigitsShown - 1 - posFromRight);
                 }
 
-                char arrowLine[64];
-                int padChars = (arrowCharIdx > 0 && arrowCharIdx < 60) ? arrowCharIdx : 5;
-                memset(arrowLine, ' ', padChars);
-                arrowLine[padChars]     = 'V';
-                arrowLine[padChars + 1] = '\0';
+                // Draw crisp pixel-art down-arrow directly above the active digit (char advance = 6 * scale = 12px)
+                float ax = 24.0f + (float)arrowCharIdx * 12.0f + 5.0f;
+                float ay = 14.0f;
+                renderSystemSet2D(640.0f, 480.0f);
+                GX_SetTevColor(GX_TEVREG0, (GXColor){255, 220, 90, 255});
+                GX_SetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_ZERO, GX_CC_ZERO, GX_CC_C0);
+                GX_SetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+                GX_Begin(GX_QUADS, GX_VTXFMT0, 12);
+                // Vertical stem (2x6)
+                GX_Position3f32(ax - 1.0f, ay,        0.0f); GX_Normal3f32(0,0,1);
+                GX_Position3f32(ax + 1.0f, ay,        0.0f); GX_Normal3f32(0,0,1);
+                GX_Position3f32(ax + 1.0f, ay + 6.0f, 0.0f); GX_Normal3f32(0,0,1);
+                GX_Position3f32(ax - 1.0f, ay + 6.0f, 0.0f); GX_Normal3f32(0,0,1);
+                // Arrowhead top bar (6x2)
+                GX_Position3f32(ax - 3.0f, ay + 6.0f, 0.0f); GX_Normal3f32(0,0,1);
+                GX_Position3f32(ax + 3.0f, ay + 6.0f, 0.0f); GX_Normal3f32(0,0,1);
+                GX_Position3f32(ax + 3.0f, ay + 8.0f, 0.0f); GX_Normal3f32(0,0,1);
+                GX_Position3f32(ax - 3.0f, ay + 8.0f, 0.0f); GX_Normal3f32(0,0,1);
+                // Arrowhead tip (2x2)
+                GX_Position3f32(ax - 1.0f, ay + 8.0f,  0.0f); GX_Normal3f32(0,0,1);
+                GX_Position3f32(ax + 1.0f, ay + 8.0f,  0.0f); GX_Normal3f32(0,0,1);
+                GX_Position3f32(ax + 1.0f, ay + 10.0f, 0.0f); GX_Normal3f32(0,0,1);
+                GX_Position3f32(ax - 1.0f, ay + 10.0f, 0.0f); GX_Normal3f32(0,0,1);
+                GX_End();
 
-                tevFluidDrawHudText(arrowLine, 24.0f, 10.0f, 2.0f, 255, 220, 90);
                 snprintf(rmsg, sizeof(rmsg), "TGA: %sX%s  %s  L/R:DIGIT U/D:VAL A:SAVE", wStr, hStr, devName);
             }
-            tevFluidDrawHudText(rmsg, 24.0f, 26.0f, 2.0f, 120, 220, 90);
+            tevFluidDrawHudText(rmsg, 24.0f, 28.0f, 2.0f, 120, 220, 90);
         }
 
         gxVideoSwapBuffers();
