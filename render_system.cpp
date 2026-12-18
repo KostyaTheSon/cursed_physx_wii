@@ -136,6 +136,8 @@ bool renderSystemExportPPM(Mtx view, int outW, int outH, int& shotIdx) {
 
             int copyW = (tileW + 3) & ~3;
             int copyH = (tileH + 3) & ~3;
+            u8 flatFilter[7] = { 0, 0, 0, 64, 0, 0, 0 };
+            GX_SetCopyFilter(GX_FALSE, nullptr, GX_TRUE, flatFilter);
             GX_SetTexCopySrc(0, 0, (u16)copyW, (u16)copyH);
             GX_SetTexCopyDst((u16)copyW, (u16)copyH, GX_TF_RGBA8, GX_FALSE);
             GX_CopyTex(s_tileDMA, GX_TRUE);
