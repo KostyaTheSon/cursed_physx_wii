@@ -868,6 +868,8 @@ void tevFluidDraw(Mtx view) {
     }
     int yStart = s_gridYStart;
     int yEnd2  = s_gridYEnd2;
+    int subStart = (int)((s_poolY - minY) / dy) - 3;
+    if (subStart > yStart) yStart = subStart;
     constexpr float ISO = 0.24f;
     constexpr int CE[12][2] = {{0,1},{2,3},{4,5},{6,7},{0,2},{1,3},{4,6},{5,7},{0,4},{1,5},{2,6},{3,7}};
 
@@ -930,13 +932,13 @@ void tevFluidDraw(Mtx view) {
                 bool p0 = grid[iy][iz][ix] >= ISO;
                 u32 base = (u32)(ix | (iy * 32) | (iz * 4096));
                 if (p0 != (grid[iy][iz][ix+1] >= ISO) && vIdx[iy][iz][ix] && vIdx[iy-1][iz][ix] && vIdx[iy-1][iz-1][ix] && vIdx[iy][iz-1][ix]) {
-                    if (16000 > quadCount) s_quadList[quadCount++] = base;
+                    if (8500 > quadCount) s_quadList[quadCount++] = base;
                 }
                 if (p0 != (grid[iy+1][iz][ix] >= ISO) && vIdx[iy][iz][ix] && vIdx[iy][iz][ix-1] && vIdx[iy][iz-1][ix-1] && vIdx[iy][iz-1][ix]) {
-                    if (16000 > quadCount) s_quadList[quadCount++] = base | 131072u;
+                    if (8500 > quadCount) s_quadList[quadCount++] = base | 131072u;
                 }
                 if (p0 != (grid[iy][iz+1][ix] >= ISO) && vIdx[iy][iz][ix] && vIdx[iy-1][iz][ix] && vIdx[iy-1][iz][ix-1] && vIdx[iy][iz][ix-1]) {
-                    if (16000 > quadCount) s_quadList[quadCount++] = base | 262144u;
+                    if (8500 > quadCount) s_quadList[quadCount++] = base | 262144u;
                 }
             }
         }
