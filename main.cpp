@@ -201,7 +201,7 @@ int main() {
                 }
 
                 // Draw crisp pixel-art down-arrow directly above the active digit (char advance = 6 * scale = 12px)
-                float ax = 24.0f + (float)arrowCharIdx * 12.0f + 5.0f;
+                float ax = 24.0f + (float)arrowCharIdx * 8.0f + 3.0f;
                 float ay = 14.0f;
                 renderSystemSet2D(640.0f, 480.0f);
                 GX_SetTevColor(GX_TEVREG0, (GXColor){255, 220, 90, 255});
