@@ -958,9 +958,9 @@ void tevFluidDraw(Mtx view) {
                     }
                 }
                 float invH = 1.0f / (float)hits;
-                vxPos[iy][iz][ix][0] = fmaxf(-1.04f, fminf(1.04f, minX + (ix + sx * invH) * dx));
+                vxPos[iy][iz][ix][0] = fmaxf(-1.045f, fminf(1.045f, (minX + (ix + sx * invH) * dx) * 1.115f));
                 vxPos[iy][iz][ix][1] = y0 + (sy * invH) * dy;
-                vxPos[iy][iz][ix][2] = fmaxf(-1.04f, fminf(1.04f, z0 + (sz * invH) * dz));
+                vxPos[iy][iz][ix][2] = fmaxf(-1.045f, fminf(1.045f, (z0 + (sz * invH) * dz) * 1.115f));
                 float nx = grid[iy][iz][ix - 1] - grid[iy][iz][ix + 1];
                 float ny = grid[iy - 1][iz][ix] - grid[iy + 1][iz][ix];
                 float nz = grid[iy][iz - 1][ix] - grid[iy][iz + 1][ix];
