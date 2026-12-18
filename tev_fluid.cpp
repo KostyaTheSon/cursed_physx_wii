@@ -27,6 +27,8 @@ struct FluidParticle {
 static FluidParticle s_parts[TEV_MAX_PARTICLES];
 static int s_spawnCursor = 0;
 static float s_poolY = -0.695f;
+static bool s_debugParticles = false;
+void tevFluidToggleVisualizer() { s_debugParticles = !s_debugParticles; }
 static int s_prevMinY = 1, s_prevMaxY = 26;
 static constexpr int NX = 24, NY = 28, NZ = 24;
 static constexpr float minX = -1.16f, maxX = 1.16f, dx = (maxX - minX) / (NX - 1);
@@ -698,7 +700,21 @@ void tevFluidUpdateTEV() {
     GX_SetTexCopySrc(0, 0, SM_W, SM_H);
     GX_SetTexCopyDst(SM_W, SM_H, GX_TF_RGBA8, GX_FALSE);
     GX_CopyTex(s_gridAtlas, GX_FALSE);
-    GX_PixModeSync(); GX_DrawDone();
+    GX_PixModeSync();
+    if (!s_debugParticles) {
+        GX_SetNumTexGens(0);
+        GX_SetTevKColor(GX_KCOLOR0, (GXColor){ 0, 0, 0, 255 });
+        GX_SetTevKColorSel(GX_TEVSTAGE0, GX_TEV_KCSEL_K0);
+        GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLORNULL);
+        GX_SetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_ZERO, GX_CC_ZERO, GX_CC_KONST);
+        GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
+            GX_Position3f32(0.0f, 0.0f, 0.0f);            GX_Normal3f32(0, 0, 1);
+            GX_Position3f32((f32)SM_W, 0.0f, 0.0f);       GX_Normal3f32(0, 0, 1);
+            GX_Position3f32((f32)SM_W, (f32)SM_H, 0.0f);  GX_Normal3f32(0, 0, 1);
+            GX_Position3f32(0.0f, (f32)SM_H, 0.0f);       GX_Normal3f32(0, 0, 1);
+        GX_End();
+    }
+    GX_DrawDone();
     DCInvalidateRange(s_gridAtlas, sizeof(s_gridAtlas));
     for (int iy = yStart; yEnd > iy && 30 > iy; ++iy) {
         int ox = (iy % SM_COLS) * NX, oz = (iy / SM_COLS) * NZ;
@@ -730,8 +746,94 @@ void tevFluidUpdateTEV() {
     s_gridYEnd2  = (NY - 2) > maxIy ? maxIy : (NY - 2);
 }
 
+static void drawHudText(const char* str, float x0, float y0, float sc, u8 r, u8 g, u8 b) {
+    static const char* GLYPHS[38] = {
+        "010101111101101","110101110101110","011100100100011","110101101101110","111100110100111",
+        "111100110100100","011100101101011","101101111101101","111010010010111","001001001101010",
+        "101101110101101","100100100100111","101111111101101","101111111101101","010101101101010",
+        "110101110100100","010101101111011","110101110101101","011100010001110","111010010010010",
+        "101101101101111","101101101101010","101101111111101","101101010101101","101101010010010",
+        "111001010100111","111101101101111","010110010010111","110001010100111","110001010001110",
+        "101101111001001","111100110001110","011100110101010","111001010100100","010101010101010",
+        "010101011001110","010000000000010","001010010010100"
+    };
+    int quads = 0;
+    for (const char* p = str; *p; ++p) if (*p != ' ') quads += 15;
+    if (0 >= quads) return;
+
+    GX_SetViewport(0, 0, 640, 480, 0, 1);
+    GX_SetScissor(0, 0, 640, 480);
+    Mtx44 ortho; guOrtho(ortho, 0.0f, 480.0f, 0.0f, 640.0f, -1.0f, 1.0f);
+    GX_LoadProjectionMtx(ortho, GX_ORTHOGRAPHIC);
+    Mtx id; guMtxIdentity(id); GX_LoadPosMtxImm(id, GX_PNMTX0);
+    GX_SetZMode(GX_FALSE, GX_ALWAYS, GX_FALSE);
+    GX_SetNumChans(1);
+    GX_SetChanCtrl(GX_COLOR0A0, GX_DISABLE, GX_SRC_VTX, GX_SRC_VTX, GX_LIGHTNULL, GX_DF_NONE, GX_AF_NONE);
+    GX_SetNumTexGens(0);
+    GX_SetNumTevStages(1);
+    GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLOR0A0);
+    GX_SetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
+
+    float cx = x0;
+    for (const char* p = str; *p; ++p) {
+        char c = *p;
+        int idx = -1;
+        if (c >= 'A' && 'Z' >= c) idx = c - 'A';
+        else if (c >= '0' && '9' >= c) idx = 26 + (c - '0');
+        else if (c == ':') idx = 36;
+        else if (c == '/') idx = 37;
+        if (idx >= 0) {
+            const char* gmap = GLYPHS[idx];
+            for (int ry = 0; 5 > ry; ++ry) {
+                for (int rx = 0; 3 > rx; ++rx) {
+                    if (gmap[ry * 3 + rx] == '1') {
+                        float px = cx + rx * sc, py = y0 + ry * sc;
+                        GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
+                            GX_Position3f32(px,      py,      0.0f); GX_Normal3f32(0,0,1); GX_Color4u8(r,g,b,255);
+                            GX_Position3f32(px + sc, py,      0.0f); GX_Normal3f32(0,0,1); GX_Color4u8(r,g,b,255);
+                            GX_Position3f32(px + sc, py + sc, 0.0f); GX_Normal3f32(0,0,1); GX_Color4u8(r,g,b,255);
+                            GX_Position3f32(px,      py + sc, 0.0f); GX_Normal3f32(0,0,1); GX_Color4u8(r,g,b,255);
+                        GX_End();
+                    }
+                }
+            }
+        }
+        cx += 4.0f * sc;
+    }
+    GX_SetZMode(GX_TRUE, GX_LEQUAL, GX_TRUE);
+}
+
 void tevFluidDraw(Mtx view) {
     GX_LoadPosMtxImm(view, GX_PNMTX0);
+    if (s_debugParticles) {
+        int activeCount = 0;
+        for (int i = 0; i != TEV_MAX_PARTICLES; ++i) if (s_parts[i].active) activeCount++;
+        if (activeCount > 0) {
+            GX_SetLineWidth(18, GX_TO_ZERO);
+            GX_SetNumChans(1);
+            GX_SetChanCtrl(GX_COLOR0A0, GX_DISABLE, GX_SRC_REG, GX_SRC_REG, GX_LIGHTNULL, GX_DF_NONE, GX_AF_NONE);
+            GX_SetChanMatColor(GX_COLOR0A0, (GXColor){ 255, 175, 45, 255 });
+            GX_SetNumTexGens(0);
+            GX_SetNumTevStages(1);
+            GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLOR0A0);
+            GX_SetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
+            GX_Begin(GX_LINES, GX_VTXFMT0, (u16)(activeCount * 2));
+            for (int i = 0; i != TEV_MAX_PARTICLES; ++i) {
+                if (!s_parts[i].active) continue;
+                const FluidParticle& p = s_parts[i];
+                GX_Position3f32(p.x, p.y - 0.012f, p.z);
+                GX_Normal3f32(0.0f, 1.0f, 0.0f);
+                GX_Color4u8(255, 190, 60, 255);
+                GX_Position3f32(p.x + p.vx * 0.025f, p.y + 0.012f + p.vy * 0.025f, p.z + p.vz * 0.025f);
+                GX_Normal3f32(0.0f, 1.0f, 0.0f);
+                GX_Color4u8(255, 110, 20, 255);
+            }
+            GX_End();
+        }
+        drawHudText("TEV 3D DENSITY ATLAS 28 SLICES", 14.0f, 134.0f, 2.0f, 130, 220, 90);
+        drawHudText("ORANGE: 1024 PARTICLES  B/1: MESH  A: RESET", 18.0f, 444.0f, 2.0f, 240, 200, 140);
+        return;
+    }
     int yStart = s_gridYStart;
     int yEnd2  = s_gridYEnd2;
     constexpr float ISO = 0.24f;
@@ -862,4 +964,5 @@ void tevFluidDraw(Mtx view) {
     GX_SetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
     GX_SetChanCtrl(GX_COLOR0A0, GX_ENABLE, GX_SRC_REG, GX_SRC_VTX, GX_LIGHT0, GX_DF_CLAMP, GX_AF_NONE);
     GX_SetChanMatColor(GX_COLOR0A0, (GXColor){ 255, 255, 255, 255 });
+    drawHudText("TEV SURFACE NETS  B/1: XRAY  DPAD: CAM", 18.0f, 444.0f, 2.0f, 160, 160, 160);
 }
